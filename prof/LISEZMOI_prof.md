@@ -24,6 +24,7 @@ l'espace prof.
 | `comportement.html` + `comportement.js` + `criteres.js` | registre de comportement : reprise de l'application « Comportement 1STI2D » (par élève avec punition facultative, par critère, journal, copie pour le classeur), avec en plus le choix de la classe, le travail donné et son échéance (« Rendu »), un bilan par période, l'import des lignes de l'ancienne application |
 | `codes.html` + `codes.js` (v64.2) | codes des corrigés à débloquer : pour une classe et un chapitre, le code de la classe de chaque corrigé (exercice, activité, partie d'activité, activité entière), le message à coller dans Pronote avec le lien qui débloque, et le code nominatif de chaque élève (il ne marche qu'une fois les enveloppes déposées par `comptes_firebase.py cles`) ; recalculés sur l'appareil avec le **code enseignant seul** (rien n'est lu ni écrit dans la base ; « Garder sur cet appareil » décoché par défaut, bouton pour le refermer ; les codes nominatifs ne s'impriment pas) |
 | `aides.html` + `aides.js` + `aides_codes.js` (v65.4) | codes du jour des **aides aux branchements** de l'ADM série 01 : pour un jour, le code de niveau 2 (indice) et de niveau 3 (solution) de chacun des quatre postes ; Kc = la clé des codes des corrigés de l'année, code = 6 signes de HMAC-SHA256(Kc, `aide|<poste>|<niveau>|<AAAA-MM-JJ>`) ; recalculés avec le code enseignant seul, rien dans la base ; test `entrainement/tests/aides_codes.test.mjs` |
+| `../animations/cahier-de-textes.html` (27/11) | **cahier de textes** : pointage des séances par classe et par date (fait, reprise, état, travail à faire), texte à coller dans Pronote, documents distribués en papier, bilan des photocopies ; **animation réservée** (page chiffrée avec la clé de l'espace enseignant, page d'accès à la même adresse) ; pas de base : les saisies restent dans le navigateur, export et import d'un fichier ; voir la section « Cahier de textes » plus bas |
 | `socle.js` | accès (`garde`, et `gardeCode` : code enseignant seul), chiffrement, clé des codes des corrigés (`cleCodes`), liste des élèves, fenêtres communes |
 | `u51.js` | grille nationale U51 (niveaux, profils, critères) et calculs ; testé par `node --test` |
 | `prof.css` | charte commune |
@@ -207,3 +208,25 @@ avec la clé de la filière : rien de l'énoncé n'est en clair dans la page du 
 - Le **QR code** de chaque activité est imprimé en tête de sa feuille, avec l'adresse et le chemin sur le site : plus
   besoin de le projeter (il reste dans Réglages).
 
+## Cahier de textes (27 novembre 2026) : une animation réservée à l'espace enseignant
+
+- **Où** : `animations/cahier-de-textes.html` (carte « Cahier de textes » de la page d'accueil de l'espace prof).
+  C'est une animation **réservée** : le site publie `cahier-de-textes.html.enc` (la page, chiffrée avec la clé de
+  l'espace enseignant, `prive`) et, à la même adresse, la page d'accès de toutes les animations. Elle s'ouvre avec le
+  code enseignant : la page d'accès le demande une fois par onglet (la clé de l'espace enseignant ne quitte jamais
+  l'onglet, comme pour les animations des chapitres retirés du site élèves) ; ni la clé commune ni une clé de classe ne
+  l'ouvrent. Le plan des cours qu'elle contient (chapitres, documents, plages de questions) n'est donc jamais en clair
+  sur GitHub.
+- **Déclaration** : `ANIMATIONS_PROTEGEES` de `outils/filieres.py` (`"animations/cahier-de-textes.html": "prive"`).
+  **Sans cette ligne, la fabrication du site chiffrerait la page avec la clé commune**, que reçoit tout élève connecté.
+  L'animation n'est pas dans `ANIMATIONS` : aucune ligne du catalogue, la carte de `index.html` est son seul lien.
+- **Ce que fait la page** : cinq onglets. *Séance* : pointage par classe et par date (fait, reprise, état, travail à
+  faire, remarque). *Pronote* : le texte prêt à coller, par titres (cours, activités, exercices en gras et en italique ;
+  « Partie » soulignée ; plages de questions), copié avec sa mise en forme. *Papier* : une touche par document
+  distribué. *Bilan* des photocopies. *Données* : export et import d'un fichier.
+- **Saisies** : dans le navigateur de chaque appareil (`localStorage`, clé `neruda.cahier.v1`) ; aucune base, aucun
+  envoi, aucune ressource extérieure. L'export est un fichier `.json` à garder hors du dépôt (il contient les saisies) ;
+  l'import fusionne : la saisie la plus récente de chaque ligne l'emporte.
+- **Mettre à jour la page** : mettre la nouvelle page en clair dans l'atelier (`animations/cahier-de-textes.html`) et
+  fabriquer le site comme d'habitude : la page chiffrée est refaite (la page d'accès ne change pas). Une page
+  inchangée donne exactement le même fichier chiffré : GitHub ne voit aucune modification.
