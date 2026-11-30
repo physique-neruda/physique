@@ -1935,3 +1935,28 @@ ch. 7 et 19 v24, TSMA ch. 13 et 17 v13.
   identiques au pixel et n'ont pas été remplacés. Une note pour le professeur placée dans une activité doit être
   délimitée (entre accolades ou dans `\noteprof`) : sans cela, l'outil retire aussi ce qui la suit jusqu'à la ligne vide.
 - Catalogue : 741 entrées (739 en v65.11).
+
+## Mise à jour du 27 novembre 2026 (sans numéro) — le cahier de textes dans l'espace prof
+
+- **Animations réservées à l'enseignant** : déclarées dans `ANIMATIONS_PROTEGEES` de `outils/filieres.py`, chiffrées avec
+  la clé de l'espace enseignant (`prive`), page d'accès à la même adresse. Première : le cahier de textes
+  (`animations/cahier-de-textes.html`, carte « Cahier de textes » de `prof/index.html`). **Sans sa ligne dans
+  `ANIMATIONS_PROTEGEES`, la fabrication chiffrerait la page avec la clé commune** (lisible par tout élève connecté).
+  Commit `9f0f89a` « cahier de texte en ligne » (29/11). Détails : `prof/LISEZMOI_prof.md`, section « Cahier de textes ».
+
+## Mise à jour du 30 novembre 2026 (v65.13) — page d'accès de l'espace enseignant, cahier de textes synchronisé
+
+- **Page d'accès des animations de l'espace enseignant** (clé `prive` : cahier de textes, animations des ADM 2 à 7) :
+  nouveau modèle `outils/porte_animation_prof.html`, que `outils/chiffrer.py` choisit pour la clé `prive` ; les pages
+  d'accès des élèves (`outils/porte_animation.html`) ne changent pas. L'animation s'ouvre seule quand le code enseignant
+  est gardé sur l'appareil par l'espace prof (« Garder sur cet appareil ») ; sinon une seule case « Code enseignant »
+  (remplissable par Bitwarden) avec « Garder sur cet appareil », qui range le code dans le même coffre que l'espace prof.
+  Avant : le code était redemandé à chaque onglet, dans l'« Accès de secours » d'une carte de connexion dont les cases
+  « Identifiant » et « Mot de passe » restaient affichées vides.
+- **Cahier de textes v2.2** : synchronisation entre les appareils du professeur par la base (champ `cahier` de
+  `reglages/prof`, chiffré sur l'appareil avec HMAC-SHA256(clé de l'espace enseignant, `neruda|cahier|v1`) ; aucune
+  nouvelle règle de base). Détails : `prof/LISEZMOI_prof.md`, section « Cahier de textes v2.2 ».
+- Fichiers : les 7 pages d'accès `prive` de `animations/`, `animations/cahier-de-textes.html.enc`,
+  `outils/porte_animation_prof.html` (nouveau), `outils/chiffrer.py`, `prof/index.html`, `prof/LISEZMOI_prof.md`, ce
+  fichier. Vérifié : atelier reconstruit avec `reconstruire_atelier_v7.py` puis site refait par `chiffrer.py` avec la
+  vraie clé = dépôt, fichier pour fichier (2 324 fichiers).

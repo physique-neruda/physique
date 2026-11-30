@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-<!-- porte-animation : page d'accès fabriquée par outils/chiffrer.py (site v64), ne pas modifier.
-     L'animation elle-même est dans cahier-de-textes.html.enc, chiffrée (clé « prive »). -->
+<!-- porte-animation : page d'accès fabriquée par outils/chiffrer.py (site v65.13, modèle de l'espace enseignant
+     outils/porte_animation_prof.html), ne pas modifier. L'animation est dans cahier-de-textes.html.enc, chiffrée (clé « prive »). -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
@@ -23,9 +23,9 @@
   <a class="retour" id="retourSite" href="../#prive"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Retour au site</a>
   <div class="tete">
     <svg viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="6" fill="var(--ecran)" stroke="var(--ecran-bord)"/><path d="M4 14C7.5 4 10.5 4 14 14s6.5 10 10 0" fill="none" stroke="var(--signal)" stroke-width="2.4" stroke-linecap="round"/></svg>
-    <div><h1>Cahier de textes — pointage</h1><p class="sous" id="sous">Physique appliquée</p></div>
+    <div><h1>Cahier de textes — pointage</h1><p class="sous" id="sous">Réservée à l'enseignant</p></div>
   </div>
-  <p id="attente">Ouverture de l'animation…</p>
+  <p id="attente">Ouverture…</p>
   <div id="zone"></div>
 </main>
 <script>/* bouton-retour : revenir à la page du site d'où l'on vient, sinon à l'accueil */
@@ -34,67 +34,173 @@ document.getElementById('retourSite').addEventListener('click', function(e){ try
 </script>
 <script src="../acces.js"></script>
 <script src="../commun/cles.js?v=65"></script>
-<script src="../entrainement/srs.js?v=65"></script>
-<script src="../commun/connexion.js?v=64"></script>
-<script type="module">
-  import("../entrainement/compte.js?v=65").catch(function (e) { console.warn("Compte indisponible :", e && e.message); });
-</script>
 <script>
+/* v65.13 — page d'accès d'une animation de l'ESPACE ENSEIGNANT (clé « prive » : cahier de textes, ADM 2 à 7).
+   1. La clé de l'espace enseignant est déjà ouverte dans cet onglet (commun/cles.js) : l'animation s'ouvre.
+   2. Sinon, le code enseignant GARDÉ PAR L'ESPACE PROF sur cet appareil (prof/socle.js, « Garder sur cet appareil » :
+      base IndexedDB « neruda-prof », clés NON EXTRACTIBLES) : l'animation s'ouvre sans rien demander, comme les
+      outils de l'espace prof. Rien n'est créé sur un appareil qui n'a pas ce coffre.
+   3. Sinon, une seule case « Code enseignant », que les gestionnaires de mots de passe (Bitwarden…) savent remplir.
+      « Garder sur cet appareil » range les mêmes clés que l'espace prof (même coffre, même forme) : le code n'est
+      plus demandé ni ici ni dans l'espace prof. Sans cette case, il se referme avec l'onglet. */
 (function(){
   var CLE = "prive", AAD = "animations/cahier-de-textes.html", ENC = "cahier-de-textes.html.enc";
-  var C = window.NerudaCles, ouverte = false, montee = false;
+  var C = window.NerudaCles, P = window.ACCES_PROF || null, ouverte = false, montee = false;
+  var TE = window.TextEncoder ? new TextEncoder() : null, TD = window.TextDecoder ? new TextDecoder() : null;
   var $ = function(id){ return document.getElementById(id); };
+  function deB64(s){ var b = atob(s), u = new Uint8Array(b.length); for(var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+
+  function montrer(html){
+    /* v65 : mesures d'activité (temps passé, ouvertures), seulement si le professeur les a activées : le petit
+       script ajouté ne note rien sinon */
+    var nom = AAD.replace(/^animations\//, "").replace(/\.html$/, "").replace(/[^a-z0-9-]/g, "");
+    var mesure = '<script src="../entrainement/srs.js?v=65"><\/script><script src="../commun/mesures.js?v=65"><\/script>'
+      + '<script>try{NerudaMesures.demarrer("anim","' + nom + '");NerudaMesures.ouverture("' + nom + '");}catch(e){}<\/script>';
+    html = /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, mesure + "</body>") : html + mesure;
+    document.open(); document.write(html); document.close();
+  }
+  function introuvable(e){ return e && e.message === "absent"; }
+  /* clé de l'onglet */
   function ouvrir(){
     if(ouverte) return; ouverte = true;
-    $("zone").innerHTML = ""; $("attente").hidden = false; $("attente").textContent = "Ouverture de l'animation…";
-    C.texte(ENC, AAD, CLE).then(function(html){
-      /* v65 : mesures d'activité (temps passé, ouvertures), seulement si le professeur les a activées : le petit
-         script ajouté ne note rien sinon */
-      var nom = AAD.replace(/^animations\//, "").replace(/\.html$/, "").replace(/[^a-z0-9-]/g, "");
-      var mesure = '<script src="../entrainement/srs.js?v=65"><\/script><script src="../commun/mesures.js?v=65"><\/script>'
-        + '<script>try{NerudaMesures.demarrer("anim","' + nom + '");NerudaMesures.ouverture("' + nom + '");}catch(e){}<\/script>';
-      html = /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, mesure + "</body>") : html + mesure;
-      document.open(); document.write(html); document.close();
-    }).catch(function(e){
+    $("zone").innerHTML = ""; $("attente").hidden = false; $("attente").textContent = "Ouverture…";
+    C.texte(ENC, AAD, CLE).then(montrer, function(e){
       ouverte = false;
-      $("attente").textContent = e && e.message === "absent" ? "Cette animation est introuvable sur le site."
-        : "L'animation n'a pas pu être ouverte. Reconnecte-toi, puis réessaie.";
+      if(introuvable(e)){ $("attente").textContent = "Cette animation est introuvable sur le site."; return; }
+      $("attente").hidden = true; demander("L'animation n'a pas pu être ouverte : saisir à nouveau le code enseignant.");
     });
   }
-  function demander(){
+
+  /* ---- le coffre de l'espace prof (prof/socle.js : coffre(), coffreEcrire(), ouvrirCode()) ---- */
+  function lireCoffre(){
+    return new Promise(function(ok){
+      var fini = false;
+      function fin(v){ if(!fini){ fini = true; ok(v); } }
+      try {
+        var r = indexedDB.open("neruda-prof");
+        r.onupgradeneeded = function(){ try { r.transaction.abort(); } catch(e){} };   // pas de coffre ici : ne rien créer
+        r.onerror = function(ev){ try { ev.preventDefault(); } catch(e){} fin(null); };
+        r.onblocked = function(){ fin(null); };
+        r.onsuccess = function(){
+          var b = r.result;
+          try {
+            if(!b.objectStoreNames.contains("cles")){ b.close(); fin(null); return; }
+            var q = b.transaction("cles", "readonly").objectStore("cles").get("k");
+            q.onsuccess = function(){ b.close(); fin(q.result || null); };
+            q.onerror = function(){ b.close(); fin(null); };
+          } catch(e){ try { b.close(); } catch(x){} fin(null); }
+        };
+        setTimeout(function(){ fin(null); }, 5000);
+      } catch(e){ fin(null); }
+    });
+  }
+  function coffreValide(v){
+    return !!(v && v.garder === true && P && v.sel === P.sel && v.prive && v.prive.type === "secret"
+              && v.prive.algorithm && v.prive.algorithm.name === "AES-GCM");
+  }
+  function dechiffrerAvec(k){
+    return fetch(ENC, { cache: "no-cache" }).then(function(r){
+      if(!r.ok) throw new Error("absent");
+      return r.arrayBuffer();
+    }).then(function(buf){
+      var u = new Uint8Array(buf);
+      if(u.length < 33 || String.fromCharCode(u[0], u[1], u[2], u[3]) !== "NRD1") throw new Error("format");
+      return crypto.subtle.decrypt({ name: "AES-GCM", iv: u.slice(4, 16), additionalData: TE.encode(AAD) }, k, u.slice(16));
+    }).then(function(b){ return TD.decode(b); });
+  }
+  function ecrireCoffre(v){
+    return new Promise(function(ok, ko){
+      try {
+        var r = indexedDB.open("neruda-prof", 1);
+        r.onupgradeneeded = function(){ r.result.createObjectStore("cles"); };
+        r.onerror = function(){ ko(r.error); };
+        r.onsuccess = function(){
+          var b = r.result, tr;
+          try { tr = b.transaction("cles", "readwrite"); } catch(e){ b.close(); ko(e); return; }
+          tr.objectStore("cles").put(v, "k");
+          tr.oncomplete = function(){ b.close(); ok(); };
+          tr.onerror = tr.onabort = function(){ b.close(); ko(tr.error); };
+        };
+      } catch(e){ ko(e); }
+    });
+  }
+  /* Après le code : les clés que l'espace prof range avec « Garder sur cet appareil » (socle.js, installer()) —
+     prive (AES-GCM, déchiffrer), fichiers (HMAC), données = HMAC(clé, « neruda|donnees|v1 »), noms = HMAC(clé,
+     « neruda|ids|v1 ») — toutes non extractibles. La clé brute vient de la trace d'onglet écrite par commun/cles.js. */
+  function garderSurAppareil(){
+    var t = null;
+    try { t = JSON.parse(sessionStorage.getItem("acces-prive") || "null"); } catch(e){}
+    if(!t || !P || t.sel !== P.sel || typeof t.k !== "string") return Promise.reject(new Error("trace"));
+    var brut = deB64(t.k), s = crypto.subtle, H = { name: "HMAC", hash: "SHA-256" };
+    return s.importKey("raw", brut, H, false, ["sign"]).then(function(fichiers){
+      return Promise.all([
+        s.importKey("raw", brut, "AES-GCM", false, ["decrypt"]),
+        s.sign("HMAC", fichiers, TE.encode("neruda|donnees|v1")),
+        s.sign("HMAC", fichiers, TE.encode("neruda|ids|v1"))
+      ]).then(function(r){
+        return Promise.all([
+          s.importKey("raw", r[1], "AES-GCM", false, ["encrypt", "decrypt"]),
+          s.importKey("raw", r[2], H, false, ["sign"])
+        ]).then(function(r2){
+          return { sel: P.sel, garder: true, jeton: "", prive: r[0], fichiers: fichiers, donnees: r2[0], ids: r2[1] };
+        });
+      });
+    }).then(ecrireCoffre);
+  }
+
+  /* ---- le formulaire ---- */
+  function demander(message){
     if(montee) return; montee = true;
     $("attente").hidden = true;
-    if(CLE === "prive"){
-      $("sous").textContent = "Réservée à l'enseignant";
-      window.NerudaConnexion.monter($("zone"), {titre: "Code enseignant", apres: verifier});
-      var f = $("zone").querySelector("form");
-      f.querySelector("details").open = true;
-      var reste = f.querySelector("label.case input"); if (reste) reste.checked = false;   // jamais gardé : onglet seulement
-      [].forEach.call(f.querySelectorAll("label,input,button.principal,.aide"), function(x){ if(!x.closest("details")) x.hidden = true; });
-      return;
-    }
-    $("sous").textContent = "Connecte-toi pour ouvrir l'animation";
-    window.NerudaConnexion.monter($("zone"), {apres: verifier});
+    $("zone").innerHTML = '<form class="porte" id="f-prof" novalidate>'
+      + '<h2>Code enseignant</h2>'
+      + '<label for="code-prof">Code enseignant</label>'
+      + '<input type="password" id="code-prof" name="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>'
+      + '<label class="case"><input type="checkbox" id="garder-prof"> Garder sur cet appareil, comme l\'espace prof (seulement sur votre ordinateur ou votre téléphone)</label>'
+      + '<p class="erreur" id="err-prof" role="alert"></p>'
+      + '<button class="principal" type="submit" id="ok-prof">Ouvrir</button>'
+      + '<p class="aide">Le code ne quitte pas cet appareil : il déchiffre ici même la clé de l\'espace enseignant. '
+      + 'Sans « Garder », il se referme avec l\'onglet. Si l\'espace prof garde déjà le code sur cet appareil, cette page s\'ouvre seule.</p>'
+      + '</form>';
+    var f = $("f-prof"), champ = $("code-prof"), b = $("ok-prof"), err = $("err-prof");
+    if(message) err.textContent = message;
+    try { champ.focus(); } catch(e){}
+    f.addEventListener("submit", function(ev){
+      ev.preventDefault();
+      var code = champ.value, garder = $("garder-prof").checked;
+      if(!code.trim()){ err.textContent = "Écrire le code enseignant."; champ.focus(); return; }
+      b.disabled = true; b.textContent = "Vérification…"; err.textContent = "";
+      C.secours(code, garder).then(function(noms){
+        if(noms.indexOf("prive") < 0)
+          throw new Error(noms.length ? "C'est le mot de passe d'une classe, pas le code enseignant." : "Code incorrect.");
+        if(!garder) return null;
+        return garderSurAppareil().catch(function(e){ console.warn("Code non gardé sur l'appareil :", e && e.message); });
+      }).then(function(){
+        montee = false; ouvrir();
+      }, function(x){
+        err.textContent = (x && x.message) || "Impossible de vérifier le code.";
+        b.disabled = false; b.textContent = "Ouvrir";
+      });
+    });
   }
-  function verifier(){
-    if(C.cle(CLE)) { ouvrir(); return; }
-    if(montee && CLE !== "prive" && C.noms().length) $("zone").insertAdjacentHTML("afterbegin",
-      '<p class="rien">Ton compte n\'ouvre pas cette animation.</p>');
-    demander();
-  }
-  if(!C || !C.enLigne || !window.crypto || !crypto.subtle){
-    $("attente").textContent = "Ce navigateur ne sait pas ouvrir les animations du site. Essaie Chrome, Firefox ou Safari à jour.";
+
+  if(!C || !C.enLigne || !window.crypto || !crypto.subtle || !TE || !TD || !window.fetch){
+    $("attente").textContent = "Ce navigateur ne sait pas ouvrir les animations du site. Essayer Chrome, Firefox ou Safari à jour.";
     return;
   }
-  C.surChangement(function(){ if(C.cle(CLE)) ouvrir(); });
   C.pret().then(function(){
-    if(C.cle(CLE)) { ouvrir(); return; }
-    /* une session de compte existe peut-être : compte.js reprend alors les clés tout seul */
-    if(window.NerudaConnexion) window.NerudaConnexion.attendreCompte(6000).then(function(NC){
-      return NC.pret.then(function(){ if(!C.cle(CLE)) demander(); });
-    }, demander);
-    else demander();
-  });
+    if(C.cle(CLE)){ ouvrir(); return; }
+    return lireCoffre().then(function(v){
+      if(!coffreValide(v)){ demander(); return; }
+      ouverte = true;
+      $("attente").textContent = "Ouverture avec le code gardé par l'espace prof…";
+      return dechiffrerAvec(v.prive).then(montrer, function(e){
+        ouverte = false;
+        if(introuvable(e)){ $("attente").textContent = "Cette animation est introuvable sur le site."; return; }
+        demander();                                     // coffre d'une autre clé : le code est redemandé
+      });
+    });
+  }).catch(function(){ if(!ouverte) demander(); });
 })();
 </script>
 </body>

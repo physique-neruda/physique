@@ -7,6 +7,9 @@ FERMÉ : rien ne s'ouvre sans un compte élève (Firebase) ou un code de secours
 
 v65.5 (17/11/2026) : activites/<filière>.<activité>.js (contenu d'une activité guidée) est chiffré avec la clé de la
 filière, comme les questionnaires ; activites/guidee.html et guidee.js restent en clair (aucun contenu de cours).
+v65.13 (30/11/2026) : les animations de l'espace enseignant (clé « prive ») reçoivent la page d'accès de
+outils/porte_animation_prof.html (code gardé par l'espace prof, sinon une case « Code enseignant ») ; les autres
+gardent outils/porte_animation.html.
 
   site-physique/          l'atelier : tout en clair (PDF, animations, questionnaires, catalogue).
   site-en-ligne/          ce qui part sur GitHub : le contenu chiffré, plus acces.js.
@@ -753,6 +756,13 @@ def fabriquer(atelier, sortie, c, prive_dir=None, annee=None):
 
     with open(os.path.join(atelier, "outils", "porte_animation.html"), encoding="utf-8") as h:
         modele_porte = h.read()
+    # v65.13 : les animations de l'espace enseignant (clé « prive ») ont leur propre page d'accès : elle s'ouvre avec
+    # le code gardé par l'espace prof sur l'appareil, sinon une seule case « Code enseignant » (remplissable par un
+    # gestionnaire de mots de passe). Les pages d'accès des élèves ne changent pas.
+    modele_porte_prof = modele_porte
+    if os.path.exists(os.path.join(atelier, "outils", "porte_animation_prof.html")):
+        with open(os.path.join(atelier, "outils", "porte_animation_prof.html"), encoding="utf-8") as h:
+            modele_porte_prof = h.read()
     cles_anim = cle_des_animations(atelier)
     cles_img = cle_des_images(atelier)
     compte = {"clair": 0, "docs": {f: 0 for f in PROTEGEES}, "qcm": {f: 0 for f in PROTEGEES},
@@ -788,7 +798,8 @@ def fabriquer(atelier, sortie, c, prive_dir=None, annee=None):
                 titre = m.group(1).decode("utf-8", "replace").strip() if m else "Animation"
                 retour = "../#prive" if nom_cle == "prive" else "../"
                 with open(os.path.join(cible, nom), "w", encoding="utf-8") as f:
-                    f.write(page_porte(modele_porte, titre, nom_cle, chemin, retour))
+                    f.write(page_porte(modele_porte_prof if nom_cle == "prive" else modele_porte,
+                                       titre, nom_cle, chemin, retour))
                 compte["animations"][nom_cle] = compte["animations"].get(nom_cle, 0) + 1
                 continue
             # v65.5 : contenu d'une activité guidée : clé de la filière

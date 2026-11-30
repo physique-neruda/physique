@@ -24,7 +24,7 @@ l'espace prof.
 | `comportement.html` + `comportement.js` + `criteres.js` | registre de comportement : reprise de l'application « Comportement 1STI2D » (par élève avec punition facultative, par critère, journal, copie pour le classeur), avec en plus le choix de la classe, le travail donné et son échéance (« Rendu »), un bilan par période, l'import des lignes de l'ancienne application |
 | `codes.html` + `codes.js` (v64.2) | codes des corrigés à débloquer : pour une classe et un chapitre, le code de la classe de chaque corrigé (exercice, activité, partie d'activité, activité entière), le message à coller dans Pronote avec le lien qui débloque, et le code nominatif de chaque élève (il ne marche qu'une fois les enveloppes déposées par `comptes_firebase.py cles`) ; recalculés sur l'appareil avec le **code enseignant seul** (rien n'est lu ni écrit dans la base ; « Garder sur cet appareil » décoché par défaut, bouton pour le refermer ; les codes nominatifs ne s'impriment pas) |
 | `aides.html` + `aides.js` + `aides_codes.js` (v65.4) | codes du jour des **aides aux branchements** de l'ADM série 01 : pour un jour, le code de niveau 2 (indice) et de niveau 3 (solution) de chacun des quatre postes ; Kc = la clé des codes des corrigés de l'année, code = 6 signes de HMAC-SHA256(Kc, `aide|<poste>|<niveau>|<AAAA-MM-JJ>`) ; recalculés avec le code enseignant seul, rien dans la base ; test `entrainement/tests/aides_codes.test.mjs` |
-| `../animations/cahier-de-textes.html` (27/11) | **cahier de textes** : pointage des séances par classe et par date (fait, reprise, état, travail à faire), texte à coller dans Pronote, documents distribués en papier, bilan des photocopies ; **animation réservée** (page chiffrée avec la clé de l'espace enseignant, page d'accès à la même adresse) ; pas de base : les saisies restent dans le navigateur, export et import d'un fichier ; voir la section « Cahier de textes » plus bas |
+| `../animations/cahier-de-textes.html` (27/11) | **cahier de textes** : pointage des séances par classe et par date (fait, reprise, état, travail à faire), texte à coller dans Pronote, documents distribués en papier, bilan des photocopies ; **animation réservée** (page chiffrée avec la clé de l'espace enseignant, page d'accès à la même adresse) ; **v2.2 (30/11)** : s'ouvre sans code quand l'espace prof le garde sur l'appareil, saisies **synchronisées entre les appareils** (champ `cahier` de `reglages/prof`, chiffré sur l'appareil), export et import d'un fichier en secours ; voir les sections « Cahier de textes » plus bas |
 | `socle.js` | accès (`garde`, et `gardeCode` : code enseignant seul), chiffrement, clé des codes des corrigés (`cleCodes`), liste des élèves, fenêtres communes |
 | `u51.js` | grille nationale U51 (niveaux, profils, critères) et calculs ; testé par `node --test` |
 | `prof.css` | charte commune |
@@ -212,10 +212,9 @@ avec la clé de la filière : rien de l'énoncé n'est en clair dans la page du 
 
 - **Où** : `animations/cahier-de-textes.html` (carte « Cahier de textes » de la page d'accueil de l'espace prof).
   C'est une animation **réservée** : le site publie `cahier-de-textes.html.enc` (la page, chiffrée avec la clé de
-  l'espace enseignant, `prive`) et, à la même adresse, la page d'accès de toutes les animations. Elle s'ouvre avec le
-  code enseignant : la page d'accès le demande une fois par onglet (la clé de l'espace enseignant ne quitte jamais
-  l'onglet, comme pour les animations des chapitres retirés du site élèves) ; ni la clé commune ni une clé de classe ne
-  l'ouvrent. Le plan des cours qu'elle contient (chapitres, documents, plages de questions) n'est donc jamais en clair
+  l'espace enseignant, `prive`) et, à la même adresse, une page d'accès. Elle s'ouvre avec le code enseignant (depuis
+  le 30/11 : sans rien demander quand l'espace prof le garde sur l'appareil, voir la section suivante) ; ni la clé
+  commune ni une clé de classe ne l'ouvrent. Le plan des cours qu'elle contient (chapitres, documents, plages de questions) n'est donc jamais en clair
   sur GitHub.
 - **Déclaration** : `ANIMATIONS_PROTEGEES` de `outils/filieres.py` (`"animations/cahier-de-textes.html": "prive"`).
   **Sans cette ligne, la fabrication du site chiffrerait la page avec la clé commune**, que reçoit tout élève connecté.
@@ -224,9 +223,42 @@ avec la clé de la filière : rien de l'énoncé n'est en clair dans la page du 
   faire, remarque). *Pronote* : le texte prêt à coller, par titres (cours, activités, exercices en gras et en italique ;
   « Partie » soulignée ; plages de questions), copié avec sa mise en forme. *Papier* : une touche par document
   distribué. *Bilan* des photocopies. *Données* : export et import d'un fichier.
-- **Saisies** : dans le navigateur de chaque appareil (`localStorage`, clé `neruda.cahier.v1`) ; aucune base, aucun
-  envoi, aucune ressource extérieure. L'export est un fichier `.json` à garder hors du dépôt (il contient les saisies) ;
-  l'import fusionne : la saisie la plus récente de chaque ligne l'emporte.
+- **Saisies** : dans le navigateur de chaque appareil (`localStorage`, clé `neruda.cahier.v1`) et, depuis la v2.2
+  (30/11), dans la base, chiffrées, pour passer d'un appareil à l'autre (section suivante). L'export est un fichier
+  `.json` à garder hors du dépôt (il contient les saisies) ; l'import fusionne : la saisie la plus récente de chaque
+  ligne l'emporte.
 - **Mettre à jour la page** : mettre la nouvelle page en clair dans l'atelier (`animations/cahier-de-textes.html`) et
   fabriquer le site comme d'habitude : la page chiffrée est refaite (la page d'accès ne change pas). Une page
   inchangée donne exactement le même fichier chiffré : GitHub ne voit aucune modification.
+
+## Cahier de textes v2.2 (30 novembre 2026, v65.13) : page d'accès et synchronisation entre appareils
+
+- **Page d'accès des animations de l'espace enseignant** (clé `prive` : le cahier de textes et les animations des
+  ADM 2 à 7) : modèle `outils/porte_animation_prof.html`, choisi par `outils/chiffrer.py` pour la clé `prive` ; les
+  pages d'accès des élèves (`outils/porte_animation.html`) ne changent pas. Dans l'ordre :
+  1. la clé de l'espace enseignant est déjà ouverte dans l'onglet : l'animation s'ouvre ;
+  2. **le code gardé par l'espace prof sur l'appareil** (« Garder sur cet appareil » : base IndexedDB `neruda-prof`,
+     clés non extractibles, voir `socle.js`) : l'animation s'ouvre sans rien demander, comme les outils de l'espace prof ;
+  3. sinon, une seule case « Code enseignant » (`autocomplete="current-password"` : Bitwarden la remplit ; la fiche
+     Bitwarden du code doit porter l'adresse `physique-neruda.github.io`) et la case « Garder sur cet appareil »
+     (décochée par défaut), qui range dans le même coffre exactement les clés de l'espace prof (même forme :
+     `{sel, garder, jeton, prive, fichiers, donnees, ids}`, mêmes dérivations) : le code n'est plus demandé, ni là, ni
+     dans l'espace prof.
+  « Refermer le code enseignant sur cet appareil » (accueil de l'espace prof) vide ce coffre : le code est alors
+  redemandé partout. La page d'accès ne crée rien sur un appareil qui n'a pas de coffre.
+- **Synchronisation** (page v2.2) : ouverte sur le site avec le compte professeur connecté sur l'appareil (le même que
+  l'espace prof, « Rester connecté » ; sinon un formulaire dans l'onglet Données), la page passe ses saisies d'un
+  appareil à l'autre par le champ `cahier` du document `reglages/prof` (lu et écrit par le seul compte professeur :
+  **aucune nouvelle règle de base**). Contenu : `{v: 1, z, iv, d}` = l'état complet (forme de l'export), compressé
+  (deflate-raw, `z: 1`) puis chiffré sur l'appareil en AES-256-GCM avec **Kc = HMAC-SHA256(clé de l'espace enseignant,
+  `neruda|cahier|v1`)**, donnée authentifiée `reglages/prof#cahier` ; la base ne voit qu'un bloc illisible. La clé de
+  l'espace enseignant vient du coffre (clé HMAC `fichiers`) ou, à défaut, de l'onglet (code saisi dans la page d'accès).
+- **Fonctionnement** : fusion saisie par saisie (la plus récente l'emporte, comme l'import) ; écoute en direct de la
+  base ; envoi 2 s après chaque saisie (transaction : lire, fusionner, écrire seulement si la base n'a pas déjà tout) ;
+  hors ligne, tout reste sur l'appareil et part au retour du réseau. Une copie de la base que la page ne sait pas ouvrir
+  (autre clé, version plus récente de la page) n'est **jamais écrasée**. Avec la synchronisation, Annuler,
+  « Remplacer tout par ce fichier », « Restaurer l'état d'avant le dernier import » et « Tout effacer » datent ce qu'ils
+  changent (traces d'effacement) pour l'emporter aussi sur les autres appareils ; « Tout effacer » efface donc partout.
+  Ouverte comme simple fichier, la page reste sans aucun appel réseau, comme la v2.1.
+- **Taille** : la base limite un document à 1 Mo ; la page refuse d'envoyer plus de 800 000 caractères. Les autres champs
+  de `reglages/prof` (repères du comportement et des partages) ne sont jamais touchés (écritures en fusion de champs).
