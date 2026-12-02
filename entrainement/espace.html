@@ -12,6 +12,10 @@
   devoirs corrigés), et le code de sauvegarde. Site fermé : sans clé sur l'appareil, la page demande
   la connexion (commun/connexion.js). Ressources : commun/cles.js, commun/donnees.js (catalogue et
   données chiffrés), srs.js, compte.js (SDK Firebase depuis www.gstatic.com).
+  v65.14 (décembre 2026) : « Mes codes d'accès » — les codes personnels que le professeur a attribués à l'élève sur
+  d'autres sites (Cours Particule…), lus dans la base par compte.js (codes-externes/{uid}, lisible par l'élève seul) :
+  le code, le lien du site, le QR code à l'écran et la fiche PDF à télécharger, fabriquée sur l'appareil
+  (commun/qrcode.js, commun/pdfcode.js ; rien ne part sur le réseau).
 -->
 <link rel="stylesheet" href="../commun/theme.css?v=64">
 <link rel="stylesheet" href="../commun/fiche.css?v=64">
@@ -70,6 +74,23 @@
 textarea{width:100%;min-height:5.5em;font:inherit;font-size:.86rem;padding:10px 12px;border-radius:10px;border:1px solid var(--trait-fort);background:var(--papier);color:var(--encre)}
 .erreur{color:var(--alerte);font-size:.92rem;margin:10px 0 0;min-height:1.2em}
 .erreur:empty{min-height:0}
+/* v65.14 : codes d'accès à d'autres sites */
+.acces{padding:12px 0;border-top:1px solid var(--trait)}
+.acces:first-child{border-top:none;padding-top:2px}
+.acces .tete-acces{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.acces .titre{font-weight:700;font-size:1.05rem}
+.acces .qui{color:var(--ardoise);font-size:.88rem}
+.code-acces{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:1.65rem;font-weight:700;letter-spacing:.1em;
+  display:inline-block;margin:10px 0 2px;padding:6px 14px;border:1px solid var(--trait-fort);border-radius:12px;
+  background:var(--papier);overflow-wrap:anywhere;max-width:100%;-webkit-user-select:all;user-select:all}
+.acces .alerte{color:var(--alerte);font-weight:600}
+.acces details{margin:12px 0 0}
+.acces summary{cursor:pointer;color:var(--signal);font-weight:600;min-height:32px}
+.acces .qr-image{display:inline-block;margin:10px 0 0;padding:8px;background:#fff;border-radius:12px;border:1px solid var(--trait)}
+.acces .qr-image svg{display:block;width:min(220px,62vw);height:auto}
+.acces .etat-acces{min-height:1.2em}
+.acces .etat-acces:empty{min-height:0;margin:0}
+.acces .etat-acces a{color:var(--signal);font-weight:600}
 </style>
 </head>
 <body>
@@ -88,6 +109,9 @@ textarea{width:100%;min-height:5.5em;font:inherit;font-size:.86rem;padding:10px 
   <p class="chapeau">Ton compte, tes cartes, tes questionnaires, tes simulations et tes évaluations.</p>
   <section class="bloc" id="compte" aria-live="polite"><h2>Compte</h2><p class="vide">Chargement de la connexion…</p></section>
   <div id="contenu" hidden>
+    <section class="bloc" id="externes" hidden><h2>Mes codes d'accès</h2><div id="externes-corps"></div>
+      <p class="aide">Codes personnels donnés par ton professeur pour d'autres sites. Ils sont gardés avec ton compte
+      jusqu'au 31 août et toi seul peux les lire ; la fiche PDF se fabrique ici même, sur ton appareil.</p></section>
     <section class="bloc" id="evaluations" hidden><h2>Mes évaluations</h2><div id="evaluations-corps"><p class="vide">Lecture…</p></div></section>
     <section class="bloc" id="cartes"><h2>Cartes de révision</h2><div id="cartes-corps"><p class="vide">Lecture…</p></div></section>
     <section class="bloc" id="qcm"><h2>Questionnaires</h2><div id="qcm-corps"><p class="vide">Lecture…</p></div></section>
@@ -118,12 +142,14 @@ passent jamais par là.</p></footer>
 <script src="../commun/donnees.js?v=64.2"></script>
 <script src="../commun/connexion.js?v=64"></script>
 <script src="../commun/fiche.js?v=64"></script>
+<script src="../commun/qrcode.js?v=65.14"></script>
+<script src="../commun/pdfcode.js?v=65.14"></script>
 <script type="module">
   var fini = false;
   function dire(ok){ if(fini) return; fini = true;
     document.dispatchEvent(new CustomEvent('neruda-compte-fin', {detail: ok ? window.NerudaCompte : null})); }
   var t = setTimeout(function(){ dire(false); }, 8000);
-  import("./compte.js?v=65").then(function(){ clearTimeout(t); dire(true); })
+  import("./compte.js?v=65.14").then(function(){ clearTimeout(t); dire(true); })
     .catch(function(e){ clearTimeout(t); console.warn("Compte indisponible :", e && e.message); dire(false); });
 </script>
 <script>
@@ -351,6 +377,84 @@ passent jamais par là.</p></footer>
     }).catch(function(e){ corps.innerHTML = ''; corps.appendChild(texte('p','vide','Évaluations impossibles à lire pour l\'instant.')); console.warn('evaluations :', e && e.message); });
   }
 
+  /* ---------------------------------------------------------------- codes d'accès à d'autres sites (v65.14) */
+  var signatureExternes = '';
+  function hoteDe(u){ try{ return new URL(u).hostname.replace(/^www\./, ''); }catch(e){ return u; } }
+  function aujourdhuiIso(){ var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth()+1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function carteAcces(s, e){
+    var P = window.NerudaPdfCode;
+    var d = creer('div','acces');
+    var h = creer('div','tete-acces');
+    h.appendChild(texte('span','titre', s.nom));
+    var qui = [s.classe, s.numero ? 'élève ' + ('0' + s.numero).slice(-2) : ''].filter(Boolean).join(' · ');
+    if(qui) h.appendChild(texte('span','qui', qui));
+    d.appendChild(h);
+    var c = texte('div','code-acces', s.code);
+    c.setAttribute('aria-label', 'Ton code personnel : ' + s.code.split('').join(' '));
+    d.appendChild(c);
+    var hote = hoteDe(s.adresse);
+    var consigne = s.consigne || 'Choisis « Entrer mon code »';
+    consigne = consigne.charAt(0).toLowerCase() + consigne.slice(1);
+    d.appendChild(texte('p','aide', 'Ouvre ' + hote + ' ; ' + consigne + ', puis tape ce code.'));
+    if(s.valable && s.valable < aujourdhuiIso())
+      d.appendChild(texte('p','aide alerte', 'Ce code n\'est plus valable depuis le ' + dateFr(s.valable) + ' : demande un nouveau code à ton professeur.'));
+    else
+      d.appendChild(texte('p','aide', 'Code personnel' + (s.valable ? ', valable jusqu\'au ' + dateFr(s.valable) : '') + ' : ne le prête pas.'));
+    var act = creer('div','actions'), etatP = creer('p','aide etat-acces');
+    etatP.setAttribute('role','status');
+    if(P){
+      var bp = texte('button','bouton','Télécharger la fiche (PDF)'); bp.type = 'button';
+      bp.onclick = function(){
+        etatP.textContent = '';
+        try{
+          var r = P.telecharger({ service: s.service, nom: s.nom, adresse: s.adresse, lien: s.lien, consigne: s.consigne,
+                                  code: s.code, classe: s.classe, numero: s.numero, valable: s.valable,
+                                  prenom: e.prenom, identifiant: e.identifiant });
+          etatP.appendChild(document.createTextNode('Fiche téléchargée : ' + r.nom + '. Si rien ne s\'affiche, '));
+          var o = texte('a', null, 'ouvre la fiche ici'); o.href = r.url; o.target = '_blank'; o.rel = 'noopener';
+          etatP.appendChild(o); etatP.appendChild(document.createTextNode('.'));
+        }catch(err){ etatP.textContent = 'Fiche impossible à fabriquer sur cet appareil (' + (err && err.message) + ').'; }
+      };
+      act.appendChild(bp);
+    }
+    var lo = texte('a','bouton second','Ouvrir ' + hote); lo.href = s.lien; lo.target = '_blank'; lo.rel = 'noopener noreferrer';
+    act.appendChild(lo);
+    var bc = texte('button','bouton second','Copier le code'); bc.type = 'button';
+    bc.onclick = function(){
+      function dit(ok){ etatP.textContent = ok ? 'Code copié.' : 'Sélectionne le code ci-dessus et copie-le.'; }
+      if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s.code).then(function(){ dit(true); }, function(){ dit(false); });
+      else dit(false);
+    };
+    act.appendChild(bc);
+    d.appendChild(act);
+    if(P){
+      var det = creer('details'), sm = texte('summary', null, 'QR code à scanner avec ton téléphone'), boite = creer('div','qr-image');
+      det.appendChild(sm); det.appendChild(boite);
+      det.addEventListener('toggle', function(){
+        if(!det.open || boite.firstChild) return;
+        try{ boite.appendChild(P.svg(s.lien, 220)); }catch(err){ boite.textContent = 'QR code impossible à afficher.'; }
+      });
+      d.appendChild(det);
+    }
+    d.appendChild(etatP);
+    return d;
+  }
+  function afficherExternes(compte){
+    var bloc = $('externes'), corps = $('externes-corps');
+    var e = compte ? compte.etat() : null;
+    if(!compte || !compte.codesExternes || !e.connecte || e.prof || e.invite){ bloc.hidden = true; signatureExternes = ''; return; }
+    compte.codesExternes().then(function(r){
+      if(!r || !r.sites || !r.sites.length){ bloc.hidden = true; signatureExternes = ''; return; }
+      var e2 = compte.etat();
+      var sig = JSON.stringify([e2.uid, e2.prenom, r.sites]);
+      if(sig === signatureExternes && !bloc.hidden) return;     // déjà affiché : un QR code ouvert reste ouvert
+      signatureExternes = sig;
+      corps.innerHTML = '';
+      r.sites.forEach(function(s){ corps.appendChild(carteAcces(s, e2)); });
+      bloc.hidden = false;
+    }, function(){ bloc.hidden = true; });
+  }
+
   /* ---------------------------------------------------------------- compte */
   var compte = null, compteResolu = false;
   function afficherCompte(){
@@ -430,7 +534,7 @@ passent jamais par là.</p></footer>
     var ouvert = !C.enLigne || C.noms().length > 0;
     $('contenu').hidden = !ouvert;
     if(!ouvert) return;
-    var suite = function(){ afficherEvaluations(compte); afficherCartes(); afficherQcm(); afficherSimulations(); };
+    var suite = function(){ afficherExternes(compte); afficherEvaluations(compte); afficherCartes(); afficherQcm(); afficherSimulations(); };
     if(!catalogueLu){ catalogueLu = true; lireCatalogue().then(suite); } else suite();
   }
   C.surChangement(function(){ catalogueLu = false; });

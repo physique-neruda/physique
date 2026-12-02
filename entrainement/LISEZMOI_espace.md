@@ -131,3 +131,32 @@ compte élève.
   `commun/fiche.js`), avec « Imprimer ma fiche ».
 - Tests : `node --test entrainement/tests/srs.test.mjs` (13) et `entrainement/tests/fiche.test.mjs` (4) ;
   tests Chromium du site fermé : `site_v64.test.js` (archive de la v64).
+
+## v65.14 (2 décembre 2026) : « Mes codes d'accès »
+
+- **Ce que voit l'élève** : en tête de « Mon espace », la carte « Mes codes d'accès » quand le professeur lui a
+  attribué un code personnel sur un autre site (Cours Particule pour commencer) : le nom du site, la classe et le
+  numéro sur ce site (« 1STI2D1 · élève 01 »), le code en grand, la consigne (« Ouvre coursparticule.fr ; choisis
+  « Entrer mon code », puis tape ce code. »), la validité ; les boutons **Télécharger la fiche (PDF)**, **Ouvrir
+  coursparticule.fr** et **Copier le code** ; « QR code à scanner avec ton téléphone » (dépliable, noir sur blanc
+  même en thème sombre). Rien pour l'invité, le prof, un élève sans code, ni avec l'accès de secours.
+- **D'où vient le code** : `codes-externes/{uid}` = `{v: 1, maj, identifiant, sites: {<service>: {nom, adresse,
+  lien, consigne, code, classe, numero, valable, depose}}}`, déposé par `comptes_firebase.py codes-externes`
+  (outils de comptes v8, à partir du classeur des codes dont la colonne Nom est remplie hors du site) ; lu par
+  l'élève actif seul (règles v8), jamais écrit ni listé depuis le site, pas même par le professeur.
+  `compte.js` : `codesExternes(relire)` revérifie tout (adresse et lien en https seulement, code fait de lettres,
+  de chiffres et de tirets, 40 signes au plus ; une entrée hors de sa forme est écartée ; un document dont
+  l'identifiant n'est pas celui du compte est ignoré) ; un refus des règles (règles v8 pas encore publiées) ne
+  montre rien et n'est pas redemandé avant le prochain chargement.
+- **La fiche PDF** est fabriquée dans le navigateur par `commun/pdfcode.js` (aucune bibliothèque : polices
+  standard Helvetica et Courier, codage WinAnsi) avec le QR code de `commun/qrcode.js` (bibliothèque « QR Code
+  generator » de Project Nayuki, licence MIT, sans modification) : une page A4 (nom du site, prénom et initiale,
+  classe et numéro, les trois étapes, le code en grand, le QR code, la validité, « M. Cronenberger » en pied de
+  page) ; l'adresse et le QR code sont des liens cliquables. Le QR code ouvre `lien` (l'adresse du site, ou une
+  adresse qui porte le code si le site l'accepte). Fichier `code-<service>-<identifiant>.pdf` ; rien ne part sur
+  le réseau.
+- Vérifié (archive `site_physique_v65.14_2026-12-02.zip`, dossier `controles/`) : 67 fiches fabriquées hors
+  navigateur relues (qpdf, texte, QR codes lus par zxing-cpp et OpenCV, liens), 8 QR codes relus mot par mot
+  (correction Reed-Solomon et flux de données conformes) ; 52 vérifications dans Chrome avec un faux SDK et des
+  clés d'essai (élève avec et sans code, invité, prof, document d'un autre compte, document piégé, code échu,
+  règles v8 absentes, deux sites, téléphone 375 px en thème sombre).

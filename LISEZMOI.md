@@ -1960,3 +1960,44 @@ ch. 7 et 19 v24, TSMA ch. 13 et 17 v13.
   `outils/porte_animation_prof.html` (nouveau), `outils/chiffrer.py`, `prof/index.html`, `prof/LISEZMOI_prof.md`, ce
   fichier. Vérifié : atelier reconstruit avec `reconstruire_atelier_v7.py` puis site refait par `chiffrer.py` avec la
   vraie clé = dépôt, fichier pour fichier (2 324 fichiers).
+
+## Mise à jour du 2 décembre 2026 (v65.14) — « Mes codes d'accès » : codes Cours Particule dans Mon espace
+
+- **Mon espace** affiche à l'élève connecté les codes personnels que le professeur lui a attribués sur d'autres
+  sites (Cours Particule pour commencer) : code, lien du site, QR code à l'écran et **fiche PDF à télécharger**
+  (adresse, code, QR code), fabriquée dans le navigateur. Détails : `entrainement/LISEZMOI_espace.md`, section v65.14.
+- **Base** : `codes-externes/{uid}`, déposé par `comptes_firebase.py codes-externes` (outils de comptes v8) et lu par
+  l'élève actif seul : **règles v8** (`firestore_v8.rules` = v7 + ce seul bloc) à publier dans la console.
+- Fichiers : `commun/qrcode.js` et `commun/pdfcode.js` (nouveaux, en clair : ils ne portent aucun contenu de cours ;
+  admis par `CLAIR_PERMIS` de `outils/chiffrer.py`, qui ne change pas), `entrainement/compte.js`,
+  `entrainement/espace.html`, `entrainement/LISEZMOI_espace.md`, ce fichier. Aucun fichier chiffré ne change : le
+  catalogue, les documents et l'espace enseignant sont ceux de la v65.13.
+
+## Mise à jour du 2 décembre 2026 (v65.15) — TP 4 du BTS ET v28 (pupitre ATV), animation « Le réseau triphasé »
+
+La v65.15 **contient la v65.14** (même jour, jamais poussée seule) : un seul *Commit* pour les deux.
+
+- **TP 4 du BTS ET en v28** (collection BTS ET v28, session TRP du 25/11 : pupitre mobile ATV, moteur MAS20,
+  cohérence revue). PDF élèves remplacés : `docs/bts-et/tp04/activite.pdf` (10 p., QR code du banc virtuel page 2),
+  `cours.pdf` et `cours_a_completer.pdf` (8 p., encadré de l'animation après « L'essentiel »), `bilan.pdf` (corrigé de
+  la question 9). Prérequis et exercices identiques au pixel : non remplacés.
+- **Animation « Le réseau triphasé »** (`animations/reseau-triphase.html`, v1 du 25/11) : page d'accès et clé commune
+  comme les autres, **à l'adresse imprimée dans les QR codes** du cours et de l'activité (`…/reseau-triphase.html` et
+  `…?banc`). Tutoriel des six paragraphes du cours (plein écran pour le vidéoprojecteur), banc virtuel des parties A à
+  D, onze jeux, code TRI. Catalogue : BTS ET › TP 4 › TP, juste avant l'activité (entrée dans `ANIMATIONS` de
+  `outils/filieres.py` ; « Pour trouver » écrit en questions, la partie A faisant découvrir le lien entre tension simple
+  et tension composée) ; « Mon espace » : clé `anim-reseau-triphase` dans `SRS.SIMULATIONS` (`entrainement/srs.js`).
+  Catalogue : 742 entrées (741 en v65.14).
+- **Questionnaire du TP 4** refait avec `outils/construire.py` sur le bilan v28 (12 questions ; les 17 cartes écrites à
+  la main et leurs identifiants sont conservés) : l'explication de la question 9 désignait la mauvaise réponse
+  (« √3 UIcosφ » au lieu de « √3 UI ») ; degrés rétablis (« 120° »).
+- **Espace enseignant** : TP 4 v28 (`activite_corrige.pdf` 11 p., `u51.pdf`, `u51_corrige.pdf` 6 p., `e4_corrige.pdf`) ;
+  dans **Tests**, les trois tests d'une heure déjà passés : BTS ET Cours 1 « conduction et rayonnement » (20/11),
+  BTS ET Cours 4 « statique des fluides » (24/11), BTS CRSA ch.3 (20/11) — `test.pdf` et `test_corrige.pdf` de
+  `bts-et/c01`, `bts-et/c04`, `bts-crsa/ch03`. Les sujets B (rattrapages à venir) ne sont **pas** en ligne.
+- **Corrigés à débloquer** : TP 4 refabriqué par `outils/fabriquer_corriges.py` sur les sources v28 (`lmodern` masqué,
+  babel français installé) ; parties A à D de l'activité mises à jour (A : 5 pages, C : 2 pages) ; corrigés des
+  exercices identiques au pixel, non remplacés. Mêmes identifiants : **pas besoin de relancer
+  `comptes_firebase.py cles`**.
+- Vérifié : atelier reconstruit avec `reconstruire_atelier_v7.py` puis site refait par `chiffrer.py` avec la vraie clé
+  = dépôt v65.13, fichier pour fichier (2 324 fichiers), avant toute modification.

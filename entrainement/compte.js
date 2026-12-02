@@ -50,6 +50,14 @@
      etat().mesures            mesures d'activité activées par le professeur (reglages/site) : temps de travail,
                                ouvertures des animations, réussite question par question ; neruda.mesures = « 1 »
                                sur l'appareil tant qu'un compte élève est connecté et que c'est activé
+   v65.14 (décembre 2026) :
+     codesExternes(relire)     promesse {maj, sites: [{service, nom, code, adresse, lien, consigne, classe, numero,
+                               valable}]} : les codes d'accès personnels que le professeur a attribués à l'élève sur
+                               d'autres sites (Cours Particule…), lus dans codes-externes/{uid} — déposé par
+                               « comptes_firebase.py codes-externes » (outils v8), lisible par l'élève seul (règles v8),
+                               jamais écrit depuis le site ; null pour l'invité, le prof, si rien n'est déposé ou si le
+                               document est illisible ou n'est pas celui de ce compte (champ identifiant). « Mon espace »
+                               les montre et en fabrique la fiche PDF sur l'appareil (commun/pdfcode.js).
 
    Ce qui part dans Firestore : trois documents par élève, cartes/{uid},
    qcm/{uid}, simulations/{uid}, chacun {v:2, maj, cles:{<clé locale>: objet}}
@@ -222,7 +230,7 @@ function appliquerFiche(user, fiche) {
   etat.filiere = FILIERE_DE[fiche.classe] || "";
 }
 function vider() {
-  codesLus = null;
+  codesLus = null; externesLus = null;
   etat.connecte = false; etat.uid = ""; etat.prenom = ""; etat.classe = ""; etat.classeLibelle = "";
   etat.groupe = ""; etat.identifiant = ""; etat.invite = false; etat.actif = false; etat.prof = false; etat.derniereSync = 0;
   etat.filiere = ""; etat.collegue = false; etat.depannage = false; etat.mesures = false;
@@ -441,6 +449,55 @@ async function enregistrerDeblocages(cles) {
   catch (e) { console.warn("NerudaCompte : corrigés débloqués non enregistrés :", e && e.code); return false; }
 }
 
+// ---------------------------------------------------------------- codes d'accès à d'autres sites (v65.14)
+/* codes-externes/{uid} = {v: 1, maj, identifiant, sites: {<service>: {nom, adresse, lien, consigne, code, classe, numero,
+   valable, depose}}}. Tout est revérifié ici : un champ hors de sa forme écarte l'entrée (jamais d'adresse autre que
+   https, jamais de code qui ne soit pas fait de lettres, de chiffres et de tirets). */
+let externesLus = null;              // {uid, promesse} : lu une fois par page (sauf « relire »)
+function adresseHttps(u) {
+  if (typeof u !== "string" || u.length > 300 || !/^https:\/\/[^\s"'<>\\()]+$/.test(u)) return null;
+  try { const x = new URL(u); return x.protocol === "https:" && x.hostname ? u : null; } catch (e) { return null; }
+}
+function lireExternes(v) {
+  if (!v || typeof v !== "object" || v.v !== 1 || !v.sites || typeof v.sites !== "object") return null;
+  if (typeof v.identifiant === "string" && v.identifiant && etat.identifiant && v.identifiant !== etat.identifiant) return null;
+  const sites = [];
+  for (const service of Object.keys(v.sites)) {
+    const e = v.sites[service];
+    if (!/^[a-z0-9-]{1,30}$/.test(service) || !e || typeof e !== "object") continue;
+    const nom = typeof e.nom === "string" ? e.nom.trim() : "";
+    const code = typeof e.code === "string" ? e.code : "";
+    const adresse = adresseHttps(e.adresse);
+    const lien = e.lien === undefined || e.lien === "" ? adresse : adresseHttps(e.lien);
+    if (!nom || nom.length > 60 || !/^[A-Za-z0-9][A-Za-z0-9-]{2,39}$/.test(code) || !adresse || !lien) continue;
+    const texte = (x, n) => (typeof x === "string" && x.length <= n ? x.trim() : "");
+    const numero = Number.isInteger(e.numero) && e.numero > 0 && e.numero < 1000 ? e.numero : null;
+    const valable = typeof e.valable === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.valable) ? e.valable : "";
+    sites.push({ service, nom, code, adresse, lien, consigne: texte(e.consigne, 160), classe: texte(e.classe, 30), numero, valable });
+  }
+  if (!sites.length) return null;
+  sites.sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+  return { maj: Number(v.maj) || 0, sites };
+}
+function codesExternes(relire) {
+  if (!etat.connecte || !etat.uid || etat.invite || etat.prof) return Promise.resolve(null);
+  if (externesLus && externesLus.uid === etat.uid && !relire) return externesLus.promesse;
+  const uid = etat.uid;
+  const promesse = (async () => {
+    try {
+      const d = await getDoc(doc(db, "codes-externes", uid));
+      return d.exists() ? lireExternes(d.data()) : null;
+    } catch (e) {
+      // refus des règles (règles v8 pas encore publiées) : rien à montrer, on ne redemande pas ; sinon (réseau), plus tard
+      console.warn("NerudaCompte : codes d'accès illisibles :", e && e.code);
+      if (!(e && e.code === "permission-denied") && externesLus && externesLus.promesse === promesse) externesLus = null;
+      return null;
+    }
+  })();
+  externesLus = { uid, promesse };
+  return promesse;
+}
+
 // ---------------------------------------------------------------- compétences
 /* Les évaluations de la classe (epreuves, champ classe) et, pour chacune,
    la copie de l'élève si elle est publiée (epreuves/{id}/copies/{identifiant} :
@@ -516,6 +573,7 @@ window.NerudaCompte = {
   etat: copieEtat,
   connecter, deconnecter, toucher, synchroniser, competences, cles: chargerCles,
   codesCorriges, deblocages, enregistrerDeblocages, accesCorriges, retirerDeblocages, reglages: lireReglages,
+  codesExternes,
   surChangement(fn) { if (typeof fn === "function") ecouteurs.push(fn); },
   CLASSES
 };

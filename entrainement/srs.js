@@ -388,7 +388,9 @@
     { cle: "neruda.anim.sens-champ",      nom: "Le sens du champ magnétique", page: "animations/sens-champ.html",      niveau: "BTS ET" },
     { cle: "neruda.anim.reluctance",      nom: "Le circuit magnétique",       page: "animations/reluctance.html",      niveau: "BTS ET" },
     // novembre 2026 : déphasage et Fresnel (tutoriel + jeux + bilan, mêmes champs defis/comprendre que les outils)
-    { cle: "anim-dephasage-fresnel", nom: "Déphasage et représentation de Fresnel", page: "animations/dephasage-fresnel.html", niveau: "BTS" }
+    { cle: "anim-dephasage-fresnel", nom: "Déphasage et représentation de Fresnel", page: "animations/dephasage-fresnel.html", niveau: "BTS" },
+    // v65.15 (décembre 2026) : le réseau triphasé (TP 4 du BTS ET ; même forme {v, maj, defis, comprendre})
+    { cle: "anim-reseau-triphase", nom: "Le réseau triphasé", page: "animations/reseau-triphase.html", niveau: "BTS ET" }
   ];
   SRS.estCleSimulation = function (cle) {
     if (cle.indexOf("instr-") === 0 || cle.indexOf("neruda.anim.") === 0) return true;
