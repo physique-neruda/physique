@@ -2001,3 +2001,31 @@ La v65.15 **contient la v65.14** (même jour, jamais poussée seule) : un seul *
   `comptes_firebase.py cles`**.
 - Vérifié : atelier reconstruit avec `reconstruire_atelier_v7.py` puis site refait par `chiffrer.py` avec la vraie clé
   = dépôt v65.13, fichier pour fichier (2 324 fichiers), avant toute modification.
+
+## Mise à jour du 4 décembre 2026 (v65.16) — Fresnel v2.1, animation « Puissances P, Q, S », 1re STI2D ch.6 v19 et ch.7 v22
+
+- **Animation « Déphasage et représentation de Fresnel » v2.1** (`animations/dephasage-fresnel.html`, même adresse,
+  même clé) : dans « Cercle et sinusoïdes », tirer le bout d'un vecteur (souris, doigt, clavier) fonctionne de nouveau
+  (les poignées ne sont plus recréées à chaque reconstruction de la figure).
+- **Nouvelle animation « Puissances active, réactive et apparente »** (`animations/puissances-pqs.html`, v1 du 4/12,
+  clé commune) : six leçons, atelier de compensation (`?atelier`), huit jeux, code PQS. Catalogue : BTS ET › TP 3
+  (après « Déphasage et représentation de Fresnel », avant le bilan), BTS CRSA › ch.7 et BTS TSMA › ch.17 (rubrique
+  Cours, avant le bilan) ; « Mon espace » : clé `anim-puissances-pqs` dans `SRS.SIMULATIONS`.
+- **1re STI2D ch.6 v19** (session DPV du 3/12) : activité réécrite sur l'animation et la photo de Mars, cours,
+  cours à compléter, exercices (9 au lieu de 8 : nouvel ex. 2, les suivants décalés), bilan (corrigé Q11) ; espace
+  enseignant : corrigés de l'activité, des exercices et du devoir. Prérequis inchangés.
+- **Nouvelle animation « Deux points de vue »** (`animations/deux-points-de-vue.html`, v4, clé commune) : à l'adresse
+  du QR code de l'activité du ch.6 ; catalogue 1re STI2D › ch.6 › TP, avant l'activité ; clé
+  `neruda.anim.deux-points-de-vue` dans `SRS.SIMULATIONS`.
+- **1re STI2D ch.7 v22** (v20 : activité sur `principe-inertie.html` ; v21 : cours 9 p. et exercices revus ; v22 :
+  point d'application de la poussée, cours § 1.3 et corrigé ex. 8) : activité, cours, cours à compléter, exercices ;
+  espace enseignant : corrigés de l'activité et des exercices. Bilan, prérequis, devoir inchangés.
+  « Forces et principe d'inertie » ajoutée au catalogue 1re STI2D › ch.7 › TP, avant l'activité (même fichier que le
+  CRSA ch.4). Catalogue : 747 entrées (742 en v65.15).
+- **Corrigés à débloquer** des ch.6 et 7 refabriqués (`fabriquer_corriges.py … 1sti2d/ch06 1sti2d/ch07`, liste
+  fusionnée dans `corriges.json`) : ch.6 → ex01 à **ex09**, activité en **A (parties A et B, même séance), C, D** ;
+  ch.7 → ex01 à ex10, activité A, B, C. Identifiants nouveaux `1sti2d.ch06.ex09` et `1sti2d.ch06.activite-D`,
+  retiré `1sti2d.ch06.activite-B` (fichier `corriges/40bf9fa57c0548131b7a.enc` supprimé) : **relancer
+  `comptes_firebase.py cles` après le Push**. Les numéros des exercices du ch.6 sont décalés à partir de l'ex. 2.
+- Vérifié : atelier reconstruit avec `reconstruire_atelier_v7.py` puis site refait par `chiffrer.py` avec la vraie clé
+  = dépôt v65.15 (`62882ca`), fichier pour fichier, avant toute modification.
