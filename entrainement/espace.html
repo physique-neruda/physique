@@ -149,7 +149,7 @@ passent jamais par là.</p></footer>
   function dire(ok){ if(fini) return; fini = true;
     document.dispatchEvent(new CustomEvent('neruda-compte-fin', {detail: ok ? window.NerudaCompte : null})); }
   var t = setTimeout(function(){ dire(false); }, 8000);
-  import("./compte.js?v=65.14").then(function(){ clearTimeout(t); dire(true); })
+  import("./compte.js?v=65.14").then(function(){ clearTimeout(t); dire(true); import("../commun/bandeau-direct.js?v=65.19").catch(function(){}); })
     .catch(function(e){ clearTimeout(t); console.warn("Compte indisponible :", e && e.message); dire(false); });
 </script>
 <script>

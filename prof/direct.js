@@ -1,0 +1,622 @@
+/* =====================================================================
+   direct.js — page « Questions en direct » de l'espace prof (v65.19, décembre 2026)
+
+   Des questionnaires façon Socrative, avec les comptes du site : l'élève connecté reçoit la séance de SA
+   classe sur entrainement/direct.html, sans code de salle.
+     Séance      la séance en cours de la classe : piloté (question par question : réponses reçues,
+                 résultats, bonne réponse, question suivante), question rapide, ou à son rythme (tableau
+                 élèves × questions qui se remplit en direct, correction montrée quand on le décide).
+     Préparer    les questions : bilans et prérequis du site, fichier Socrative (.xlsx, modèle d'import),
+                 texte collé (format des collections), questionnaires enregistrés ; le choix des questions,
+                 le mode, formatif ou noté, l'ordre mélangé, l'heure limite ; la question rapide.
+     Séances passées  les résultats archivés (chiffrés) : tableau, export CSV, copie pour Pronote.
+   direct.html?ecran=<classe> : l'écran du vidéoprojecteur, sans aucun nom.
+
+   Base Firestore (règles v9) :
+     direct/{classe}                  la séance telle que l'élève la voit (écrite ici) : les questions sans
+                                      bonne réponse tant qu'elle n'est pas montrée (formatif : avec)
+     direct/{classe}/reponses/{uid}   les réponses de chaque élève (écrites par lui), lues ici
+     direct-prof/{opaque}             CHIFFRÉS : le questionnaire complet de la séance en cours (« encours »),
+                                      les questionnaires enregistrés (« questionnaire »), les séances passées
+                                      avec leurs réponses (« archive »)
+   Les noms viennent de la liste chiffrée de l'espace prof (identifiant → nom), sur cet appareil seulement.
+   ===================================================================== */
+import {
+  db, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot, writeBatch, getDocs,
+  garde, eleves, comptes, esc, reglage, idOpaque, idAleatoire, chiffrerDoc, dechiffrerDoc,
+  toast, ouvrirFeuille, fermerFeuille, confirmer, copier, telecharger, csv, afficherSynchro, CLASSES_DE, FIL_DE
+} from "./socle.js?v=65";
+import * as Q from "../entrainement/direct-commun.js?v=65.19";
+
+const $ = id => document.getElementById(id);
+const SITE = "https://physique-neruda.github.io/physique/";
+const PAGE_ELEVE = "entrainement/direct.html";
+const LIB = { sti2d: "1re STI2D", crsa1: "BTS CRSA 1", crsa2: "BTS CRSA 2", tsma1: "BTS TSMA 1", tsma2: "BTS TSMA 2", et1: "BTS ET 1", et1a: "BTS ET 1 (apprentis)" };
+const PAR = new URLSearchParams(location.search);
+const ECRAN = (PAR.get("ecran") || "").replace(/[^a-z0-9]/g, "");
+const ND = window.NerudaDonnees;
+
+let R = null;                         // liste chiffrée des élèves {classes, eleves}
+let CLASSE = "";
+const P = {
+  seance: null, meta: null, complet: null, reponses: new Map(), comptes: [], abonnements: [],
+  prof: [], profLu: false,               // documents direct-prof déchiffrés : {id, sorte, …}
+  brouillon: null,                       // questionnaire en préparation {titre, questions, coches, source, fil}
+  source: "site", rapideType: "4", vueArchive: null
+};
+
+/* ------------------------------------------------------------------ outils */
+const maintenant = () => Date.now();
+function dateFr(ms) { const d = new Date(ms); return d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }) + " " + String(d.getHours()).padStart(2, "0") + " h " + String(d.getMinutes()).padStart(2, "0"); }
+const nbFr = x => String(x).replace(".", ",");
+const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+function libClasse(c) { return LIB[c] || (R && R.classes && R.classes[c] && R.classes[c].libelle) || c; }
+/* identifiant → {nom, prenom} de la liste chiffrée */
+function personne(identifiant, prenom) {
+  const e = R && R.eleves.find(x => x.id === identifiant);
+  return e ? { nom: e.nom, prenom: e.prenom, tri: e.nom + " " + e.prenom, aff: e.nom + " " + e.prenom } : { nom: "", prenom: prenom || identifiant || "?", tri: "~" + (prenom || identifiant || ""), aff: prenom || identifiant || "?" };
+}
+function svgQr(texte) {
+  try {
+    const qr = window.qrcodegen.QrCode.encodeText(texte, window.qrcodegen.QrCode.Ecc.MEDIUM), n = qr.size, b = 2;
+    let p = "";
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.getModule(x, y)) p += "M" + (x + b) + " " + (y + b) + "h1v1h-1z";
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (n + 2 * b) + " " + (n + 2 * b) + '" role="img" aria-label="QR code"><path d="' + p + '" fill="#000"/></svg>';
+  } catch (e) { return ""; }
+}
+const cheminProf = id => "direct-prof/" + id;
+async function ecrireProf(id, objet) {
+  const d = await chiffrerDoc(cheminProf(id), objet);
+  if (d.d.length > 190000) throw new Error("trop gros pour la base (" + Math.round(d.d.length / 1000) + " ko chiffrés)");
+  await setDoc(doc(db, "direct-prof", id), d);
+}
+async function lireProf() {
+  const snap = await getDocs(collection(db, "direct-prof"));
+  const res = [];
+  for (const d of snap.docs) {
+    const o = await dechiffrerDoc(cheminProf(d.id), d.data());
+    if (o && o.sorte) res.push(Object.assign(o, { id: d.id }));
+  }
+  P.prof = res; P.profLu = true;
+  return res;
+}
+const idEncours = classe => idOpaque("direct|encours|" + classe);
+
+/* ------------------------------------------------------------------ la séance vue par l'élève */
+function questionsPubliques(c, s) {
+  if (c.mode === "rythme") return c.questions.map(q => (c.formatif || s.corrige) ? q : Q.sansReponse(q));
+  return c.questions.slice(0, s.cour + 1).map((q, k) => k < s.cour || s.phase === "correction" ? (Q.connue(q) ? q : Q.sansReponse(q)) : Q.sansReponse(q));
+}
+async function publier(maj) {
+  const c = P.complet, s = Object.assign({}, P.seance, maj || {});
+  s.questions = questionsPubliques(c, s);
+  s.nb = c.questions.length; s.maj = maintenant();
+  P.seance = s;
+  await setDoc(doc(db, "direct", c.classe), s);
+}
+
+/* ------------------------------------------------------------------ lancer, fermer */
+async function lancer(quiz, opts) {
+  const classe = CLASSE;
+  const sid = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "") + "-" + idAleatoire().slice(0, 6);
+  const c = { sorte: "encours", v: 1, classe, sid, titre: quiz.titre || "Questions en direct", mode: opts.mode, formatif: !!opts.formatif,
+              melange: opts.melange !== false, fin: opts.fin || 0, fil: quiz.fil || FIL_DE[classe] || "", questions: quiz.questions, debut: maintenant() };
+  await nettoyer(classe, sid);
+  P.complet = c;
+  await ecrireProf(await idEncours(classe), c);
+  P.seance = { classe, etat: "ouverte", sid, mode: c.mode, titre: c.titre, formatif: c.formatif, fil: c.fil, cour: 0, phase: "question",
+               corrige: false, fin: c.fin, melange: c.mode === "rythme" && c.melange };
+  await publier();
+  montrerVue("seance");
+  toast("Séance lancée pour " + libClasse(classe) + ".");
+}
+/* les réponses d'une séance précédente (déjà archivée) ne restent pas dans la base */
+async function nettoyer(classe, garderSid) {
+  try {
+    const snap = await getDocs(collection(db, "direct", classe, "reponses"));
+    const vieux = snap.docs.filter(d => (d.data() || {}).sid !== garderSid);
+    for (let i = 0; i < vieux.length; i += 400) {
+      const b = writeBatch(db);
+      vieux.slice(i, i + 400).forEach(d => b.delete(d.ref));
+      await b.commit();
+    }
+  } catch (e) { console.warn("nettoyage", e); }
+}
+function archiveDe() {
+  const c = P.complet;
+  const reps = [...P.reponses.values()].filter(r => r.sid === c.sid).map(r => ({ uid: r.uid, identifiant: r.identifiant || "", prenom: r.prenom || "", r: r.r || {}, fini: r.fini === true, maj: r.maj || 0 }));
+  return { sorte: "archive", v: 1, classe: c.classe, sid: c.sid, titre: c.titre, mode: c.mode, formatif: c.formatif, debut: c.debut, fin: maintenant(),
+           questions: c.questions, reponses: reps };
+}
+async function fermer(sansMessage) {
+  if (!P.complet || !P.seance) return;
+  const a = archiveDe();
+  try { await ecrireProf(await idOpaque("direct|archive|" + a.sid), a); }
+  catch (e) {
+    // trop gros : on garde les réponses, sans les explications ni les figures
+    a.questions = a.questions.map(q => Object.assign({}, q, { q: Q.sansBalises(q.q).slice(0, 300), expl: "" }));
+    await ecrireProf(await idOpaque("direct|archive|" + a.sid), a);
+  }
+  await publier({ etat: "fermee" });
+  try { await deleteDoc(doc(db, "direct-prof", await idEncours(P.complet.classe))); } catch (e) { }
+  P.complet = null; P.profLu = false;
+  if (!sansMessage) toast("Séance fermée. Résultats dans « Séances passées ».");
+}
+
+/* ------------------------------------------------------------------ abonnements */
+function desabonner() { P.abonnements.forEach(f => { try { f(); } catch (e) { } }); P.abonnements = []; }
+async function suivreClasse(classe) {
+  desabonner();
+  CLASSE = classe; reglage("direct.classe", classe);
+  P.seance = null; P.complet = null; P.reponses = new Map();
+  try { const d = await getDoc(doc(db, "direct-prof", await idEncours(classe))); P.complet = d.exists() ? await dechiffrerDoc(cheminProf(d.id), d.data()) : null; } catch (e) { P.complet = null; }
+  P.abonnements.push(onSnapshot(doc(db, "direct", classe), { includeMetadataChanges: true }, snap => {
+    afficherSynchro($("sync"), snap.metadata);
+    P.seance = snap.exists() ? snap.data() : null;
+    if (P.seance && P.complet && P.complet.sid !== P.seance.sid) P.complet = null;
+    rendreTout();
+  }, e => { console.warn(e); $("sync").textContent = "● base illisible (règles v9 publiées ?)"; }));
+  P.abonnements.push(onSnapshot(collection(db, "direct", classe, "reponses"), snap => {
+    P.reponses = new Map(snap.docs.map(d => [d.id, Object.assign({}, d.data() || {}, { uid: d.id })]));
+    rendreTout();
+  }, e => console.warn(e)));
+  rendreTout();
+}
+function ouverte() { return P.seance && P.seance.etat === "ouverte" && P.complet && P.complet.sid === P.seance.sid; }
+function reponsesSeance() { return P.complet ? [...P.reponses.values()].filter(r => r.sid === P.complet.sid) : []; }
+/* les élèves de la classe (fiches de la base), pour savoir qui n'a pas répondu */
+function roster() {
+  const par = new Map();
+  for (const c of P.comptes) if (c.classe === CLASSE && c.actif !== false && !c.invite) par.set(c.uid, { uid: c.uid, identifiant: c.identifiant || "", prenom: c.prenom || "" });
+  for (const r of reponsesSeance()) if (!par.has(r.uid)) par.set(r.uid, { uid: r.uid, identifiant: r.identifiant || "", prenom: r.prenom || "" });
+  return [...par.values()].map(x => Object.assign(x, personne(x.identifiant, x.prenom))).sort((a, b) => a.tri.localeCompare(b.tri, "fr"));
+}
+
+/* ------------------------------------------------------------------ rendu : séance */
+function rendreTout() {
+  if (ECRAN) { rendreEcran(); return; }
+  rendreSeance();
+  if ($("v-passees").classList.contains("on")) rendrePassees();
+}
+function rendreSeance() {
+  const z = $("v-seance");
+  $("ouvrir-ecran").hidden = !ouverte();
+  if (P.seance && P.seance.etat === "ouverte" && !P.complet) {
+    z.innerHTML = '<div class="carte"><h3>Séance ouverte sans son questionnaire</h3><p class="aide">La séance de ' + esc(libClasse(CLASSE))
+      + " a été lancée depuis un autre appareil et son questionnaire complet est illisible ici (code enseignant différent ?). "
+      + "Vous pouvez la fermer : les réponses reçues sont alors perdues.</p>"
+      + '<div class="actions"><button class="gros danger" id="forcer">Fermer cette séance</button></div></div>';
+    $("forcer").onclick = () => confirmer("La séance est fermée sans archiver les réponses.", async () => {
+      await setDoc(doc(db, "direct", CLASSE), Object.assign({}, P.seance, { etat: "fermee", maj: maintenant() })); });
+    return;
+  }
+  if (!ouverte()) {
+    z.innerHTML = '<p class="vide">Pas de séance en cours pour ' + esc(libClasse(CLASSE)) + ".</p>"
+      + '<div class="actions"><button class="gros" id="aller-prep">Préparer un questionnaire</button><button class="gros sec" id="aller-rapide">Question rapide</button></div>'
+      + '<p class="aide">Les élèves répondent sur <b>' + esc(SITE + PAGE_ELEVE) + "</b> (lien aussi dans « Mon espace » quand une séance est ouverte). "
+      + "Aucun code de salle : chaque élève connecté reçoit la séance de sa classe.</p>";
+    $("aller-prep").onclick = () => montrerVue("preparer");
+    $("aller-rapide").onclick = () => { montrerVue("preparer"); setTimeout(() => { const r = $("carte-rapide"); if (r) r.scrollIntoView({ behavior: "smooth" }); }, 50); };
+    return;
+  }
+  const s = P.seance, c = P.complet;
+  let h = '<div class="carte"><h3>' + esc(c.titre) + "</h3><p class=\"aide\" style=\"margin:0\">" + esc(Q.MODES[c.mode]) + " · " + (c.formatif ? "formatif" : "noté")
+    + (c.fin ? " · jusqu'à " + esc(dateFr(c.fin)) : "") + " · " + esc(libClasse(CLASSE)) + "</p></div>";
+  h += c.mode === "rythme" ? rendreRythme() : rendrePilote();
+  h += '<div class="actions"><button class="gros sec" id="ecran2">Écran du vidéoprojecteur ↗</button><button class="gros danger" id="fermer">Fermer la séance</button></div>';
+  z.innerHTML = h;
+  brancherSeance();
+}
+function repartition(q, i) {
+  const reps = reponsesSeance().map(r => (r.r || {})[String(i)]).map(r => Q.reponsePropre(q, r)).filter(Boolean);
+  const n = q.choix ? q.choix.map(() => 0) : [];
+  let jnsp = 0, justes = 0;
+  for (const r of reps) {
+    if (r.j) jnsp++;
+    if (r.c) r.c.forEach(k => { if (k < n.length) n[k]++; });
+    if (Q.juste(q, r)) justes++;
+  }
+  return { reps, n, jnsp, justes, total: reps.length };
+}
+function barresHtml(q, rep, montrerBonne) {
+  if (!q.choix) return "";
+  let h = '<div class="barres">';
+  q.choix.forEach((txt, k) => {
+    const bon = montrerBonne && q.b && q.b.includes(k), p = pct(rep.n[k], rep.total);
+    h += '<div class="br' + (bon ? " bon" : "") + '"><span class="l">' + (k === q.jnsp ? "?" : Q.LETTRES[k]) + '</span><div class="fond-b"><i style="width:' + p + '%"></i><span>'
+      + txt + '</span></div><span class="n">' + rep.n[k] + " · " + p + " %</span></div>";
+  });
+  return h + "</div>";
+}
+function rendrePilote() {
+  const s = P.seance, c = P.complet, i = s.cour, q = c.questions[i];
+  if (!q) return '<p class="vide">Aucune question.</p>';
+  const rep = repartition(q, i), ros = roster();
+  let h = '<div class="carte"><p class="aide" style="margin:0 0 6px">' + (c.mode === "rapide" ? "Question rapide " + (i + 1) : "Question " + (i + 1) + " / " + c.questions.length)
+    + " · " + esc(Q.TYPES[q.t]) + " · " + { question: "réponses ouvertes", resultats: "résultats montrés", correction: "correction montrée" }[s.phase] + "</p>";
+  h += '<div class="enonce">' + q.q + "</div>";
+  h += '<div class="compte">' + rep.total + " <small>/ " + ros.length + " réponse" + (rep.total > 1 ? "s" : "") + "</small></div>";
+  if (q.choix) h += barresHtml(q, rep, true);
+  else if (q.t === "num") {
+    h += Q.connue(q) ? "<p>Attendu : <b>" + esc(nbFr(q.num.v)) + " " + esc(q.num.u || "") + "</b> (à " + nbFr(Math.round(q.num.tol * 1000) / 10) + " % près) · justes : <b>" + rep.justes + "</b></p>" : "";
+    h += '<div class="libres">' + rep.reps.map(r => "<div>" + esc(r.j ? "je ne sais pas" : nbFr(r.n)) + "</div>").join("") + "</div>";
+  } else h += '<div class="libres">' + reponsesSeance().filter(r => (r.r || {})[String(i)]).map(r => "<div><b>" + esc(personne(r.identifiant, r.prenom).aff) + "</b>" + esc(Q.texteReponse(q, Q.reponsePropre(q, r.r[String(i)]))) + "</div>").join("") + "</div>";
+  if (q.expl) h += '<p class="aide" style="margin:8px 0 0"><b>Explication :</b> ' + q.expl + "</p>";
+  const ont = new Set(reponsesSeance().filter(r => (r.r || {})[String(i)]).map(r => r.uid));
+  h += '<div class="qui">' + ros.map(e => '<span class="' + (ont.has(e.uid) ? "ok" : "") + '">' + esc(e.prenom + (e.nom ? " " + e.nom[0] + "." : "")) + "</span>").join("") + "</div>";
+  h += '<div class="actions">';
+  if (s.phase === "question") h += '<button class="gros" id="p-resultats">Fermer les réponses et montrer les résultats</button>';
+  if (s.phase === "resultats" && Q.connue(q)) h += '<button class="gros" id="p-correction">Montrer la bonne réponse</button>';
+  if (s.phase === "resultats" && !Q.connue(q) && q.choix) h += '<p class="aide" style="width:100%;margin:4px 0">Bonne réponse à montrer ? Touchez-la :</p>'
+    + q.choix.map((x, k) => k === q.jnsp ? "" : '<button class="mini" data-bonne="' + k + '">' + Q.LETTRES[k] + "</button>").join("");
+  if (s.phase !== "question") h += '<button class="gros sec" id="p-rouvrir">Rouvrir les réponses</button>';
+  if (s.phase !== "question" && c.mode !== "rapide" && i < c.questions.length - 1) h += '<button class="gros" id="p-suivante">Question suivante →</button>';
+  if (c.mode === "rapide" && s.phase !== "question") h += '<button class="gros" id="p-nouvelle">Nouvelle question rapide</button>';
+  h += "</div>";
+  if (c.mode === "rapide") h += rapideHtml(true);
+  return h + "</div>";
+}
+function rendreRythme() {
+  const c = P.complet, s = P.seance, ros = roster(), reps = new Map(reponsesSeance().map(r => [r.uid, r]));
+  const n = c.questions.length;
+  const parQ = c.questions.map((q, i) => { let ok = 0, tot = 0; for (const r of reps.values()) { const x = Q.reponsePropre(q, (r.r || {})[String(i)]); if (x) { tot++; if (Q.juste(q, x)) ok++; } } return { ok, tot }; });
+  const rendus = [...reps.values()].filter(r => r.fini).length;
+  let h = '<div class="carte"><div class="compte">' + reps.size + " <small>/ " + ros.length + " élèves ont commencé · " + rendus + " rendu" + (rendus > 1 ? "s" : "") + "</small></div>";
+  h += '<div class="grille-r tab"><table><thead><tr><th>Élève</th>' + c.questions.map((q, i) => '<th class="c" title="' + esc(Q.sansBalises(q.q).slice(0, 120)) + '">' + (i + 1) + "</th>").join("") + '<th class="c">/20</th><th class="c">Rendu</th></tr>'
+    + '<tr><th style="font-weight:500;color:var(--gris)">Réussite</th>' + parQ.map(x => '<th class="c" style="font-weight:500">' + (x.tot && Q.connue(c.questions[parQ.indexOf(x)]) ? pct(x.ok, x.tot) + "%" : "") + "</th>").join("") + "<th></th><th></th></tr></thead><tbody>";
+  for (const e of ros) {
+    const r = reps.get(e.uid), rr = r ? r.r || {} : {};
+    const propres = {}; c.questions.forEach((q, i) => { const x = Q.reponsePropre(q, rr[String(i)]); if (x) propres[i] = x; });
+    const sc = Q.score(c.questions, propres);
+    h += '<tr><td class="nom">' + esc(e.aff) + "</td>" + c.questions.map((q, i) => {
+      const x = propres[i]; if (!x) return '<td class="c"></td>';
+      const j = Q.juste(q, x);
+      return '<td class="c ' + (j === true ? "ok" : j === false ? "ko" : "att") + '" title="' + esc(Q.texteReponse(q, x)) + '">' + (j === true ? "✓" : j === false ? "✗" : "•") + "</td>";
+    }).join("") + '<td class="num">' + (r && sc.sur20 !== null ? nbFr(sc.sur20) : "") + '</td><td class="c">' + (r && r.fini ? "✓" : "") + "</td></tr>";
+  }
+  h += "</tbody></table></div>";
+  const libres = c.questions.map((q, i) => ({ q, i })).filter(x => x.q.t === "libre");
+  for (const { q, i } of libres) {
+    const lignes = ros.map(e => { const r = reps.get(e.uid), x = r ? Q.reponsePropre(q, (r.r || {})[String(i)]) : null; return x ? "<div><b>" + esc(e.aff) + "</b>" + esc(Q.texteReponse(q, x)) + "</div>" : ""; }).join("");
+    if (lignes) h += '<p class="aide" style="margin:12px 0 4px"><b>Question ' + (i + 1) + " (réponse courte) :</b> " + esc(Q.sansBalises(q.q).slice(0, 140)) + '</p><div class="libres">' + lignes + "</div>";
+  }
+  const plusRatees = parQ.map((x, i) => ({ i, t: x.tot ? x.ok / x.tot : 1, tot: x.tot })).filter(x => x.tot && Q.connue(c.questions[x.i])).sort((a, b) => a.t - b.t).slice(0, 3);
+  if (plusRatees.length) h += '<p class="aide"><b>Les plus ratées :</b> ' + plusRatees.map(x => "n° " + (x.i + 1) + " (" + Math.round(x.t * 100) + " % de réussite)").join(", ") + ".</p>";
+  h += '<div class="actions">' + (c.formatif ? "" : s.corrige ? '<button class="gros sec" id="r-cacher">Cacher la correction</button>' : '<button class="gros" id="r-corriger">Montrer la correction aux élèves</button>') + "</div></div>";
+  return h;
+}
+function brancherSeance() {
+  const s = P.seance, c = P.complet;
+  const ec = () => window.open("direct.html?ecran=" + encodeURIComponent(CLASSE), "ecran-direct");
+  if ($("ecran2")) $("ecran2").onclick = ec;
+  $("fermer").onclick = () => confirmer("Les élèves ne peuvent plus répondre. Les résultats sont archivés dans « Séances passées ».", () => fermer().catch(e => toast("Échec : " + e.message)), { libelle: "Fermer la séance", danger: false });
+  const on = (id, f) => { const b = $(id); if (b) b.onclick = () => f().catch(e => { console.error(e); toast("Échec : " + e.message); }); };
+  on("p-resultats", () => publier({ phase: "resultats" }));
+  on("p-correction", () => publier({ phase: "correction" }));
+  on("p-rouvrir", () => publier({ phase: "question" }));
+  on("p-suivante", () => publier({ cour: s.cour + 1, phase: "question" }));
+  on("r-corriger", () => publier({ corrige: true }));
+  on("r-cacher", () => publier({ corrige: false }));
+  on("p-nouvelle", async () => { const q = questionRapide(); c.questions.push(q); await ecrireProf(await idEncours(CLASSE), c); await publier({ cour: c.questions.length - 1, phase: "question" }); });
+  document.querySelectorAll("[data-bonne]").forEach(b => b.onclick = async () => {
+    const q = c.questions[s.cour]; q.b = [+b.dataset.bonne];
+    await ecrireProf(await idEncours(CLASSE), c); await publier({ phase: "correction" });
+  });
+  brancherRapide();
+}
+
+/* ------------------------------------------------------------------ question rapide */
+const RAPIDES = { "2": "A ou B", "3": "A, B, C", "4": "A à D", "5": "A à E", vf: "Vrai / faux", num: "Nombre", libre: "Réponse courte" };
+function rapideHtml(dansSeance) {
+  return (dansSeance ? '<h3 style="margin-top:16px">Question suivante</h3>' : "")
+    + '<div class="rapide-t seg">' + Object.entries(RAPIDES).map(([k, v]) => '<button type="button" class="' + (P.rapideType === k ? "on" : "") + '" data-rapide="' + k + '">' + esc(v) + "</button>").join("") + "</div>"
+    + '<label class="lab" for="rapide-q">Question affichée (facultatif : sinon « Question posée à l\'oral »)</label><input class="champ-texte" id="rapide-q" autocomplete="off">';
+}
+function questionRapide() {
+  const t = P.rapideType, champ = $("rapide-q"), txt = champ ? champ.value.trim() : "";
+  const q = { q: txt ? Q.texteVersHtml(txt) : "Question posée à l'oral" };
+  if (t === "vf") Object.assign(q, { t: "vf", choix: ["Vrai", "Faux"] });
+  else if (t === "num") Object.assign(q, { t: "num" });
+  else if (t === "libre") Object.assign(q, { t: "libre" });
+  else Object.assign(q, { t: "qcu", choix: Q.LETTRES.slice(0, +t).split("") });
+  return Q.normaliser(q);
+}
+function brancherRapide() {
+  document.querySelectorAll("[data-rapide]").forEach(b => b.onclick = () => {
+    P.rapideType = b.dataset.rapide;
+    document.querySelectorAll("[data-rapide]").forEach(x => x.classList.toggle("on", x === b));
+  });
+}
+
+/* ------------------------------------------------------------------ rendu : préparer */
+async function qcmDuSite(fil) {
+  try {
+    const cat = await ND.catalogue();
+    return (cat.DOCUMENTS || []).filter(d => d.type === "qcm" && d.filiere === fil).map(d => {
+      const m = /[?&]ch=([^&]+)/.exec(d.fichier || ""), t = /type=([a-z]+)/.exec(d.fichier || "");
+      return { ch: m ? m[1] : "", type: t && t[1] === "prerequis" ? "prerequis" : "bilan", chapitre: d.chapitre || "", titre: d.titre || "" };
+    }).filter(x => x.ch);
+  } catch (e) { console.warn(e); return []; }
+}
+async function rendrePreparer() {
+  const z = $("v-preparer"), fil = FIL_DE[CLASSE] || "";
+  const SOURCES = { site: "Bilans du site", miens: "Mes questionnaires", fichier: "Fichier Socrative", texte: "Coller du texte" };
+  let h = '<div class="carte"><h3>1. Les questions</h3><div class="seg" style="margin-bottom:10px">' + Object.entries(SOURCES).map(([k, v]) => '<button type="button" data-src="' + k + '" class="' + (P.source === k ? "on" : "") + '">' + v + "</button>").join("") + "</div>";
+  h += '<div id="src-zone"><p class="vide">…</p></div></div>';
+  h += '<div id="brouillon"></div>';
+  h += '<div class="carte" id="carte-rapide"><h3>Question rapide</h3><p class="aide" style="margin-top:0">Rien à préparer : la question se pose à l\'oral ou au tableau, les élèves répondent sur leur téléphone. Les suivantes s\'enchaînent depuis la séance.</p>'
+    + rapideHtml(false) + '<div class="actions"><button class="gros" id="rapide-go">Poser la question à ' + esc(libClasse(CLASSE)) + "</button></div></div>";
+  z.innerHTML = h;
+  z.querySelectorAll("[data-src]").forEach(b => b.onclick = () => { P.source = b.dataset.src; rendrePreparer(); });
+  brancherRapide();
+  $("rapide-go").onclick = () => avantLancer(() => lancer({ titre: "Questions rapides", questions: [questionRapide()], fil }, { mode: "rapide", formatif: false }));
+  const sz = $("src-zone");
+  if (P.source === "site") {
+    const liste = await qcmDuSite(fil);
+    if (!liste.length) { sz.innerHTML = '<p class="vide">Aucun questionnaire du site pour cette classe (ouvrir le code enseignant sur l\'accueil du site si le catalogue manque).</p>'; }
+    else {
+      sz.innerHTML = '<label class="lab" for="site-qcm">Chapitre</label><select class="champ-texte" id="site-qcm"><option value="">Choisir…</option>'
+        + liste.map((x, k) => '<option value="' + k + '">' + esc(x.chapitre) + " — " + (x.type === "bilan" ? "bilan" : "prérequis") + "</option>").join("") + "</select>";
+      $("site-qcm").onchange = async ev => {
+        const x = liste[+ev.target.value]; if (!x) return;
+        try {
+          const ch = await ND.chapitre(fil, x.ch);
+          const qs = Q.depuisSite(ch && ch[x.type]);
+          if (!qs.length) { toast("Ce chapitre n'a pas de " + x.type + "."); return; }
+          nouveauBrouillon({ titre: (ch.etiquette ? ch.etiquette + " — " : "") + (x.type === "bilan" ? "Bilan" : "Prérequis") + " · " + ch.titre, questions: qs, fil, source: "site" });
+        } catch (e) { toast("Questionnaire illisible : " + e.message); }
+      };
+    }
+  } else if (P.source === "miens") {
+    sz.innerHTML = '<p class="vide">Lecture…</p>';
+    if (!P.profLu) { try { await lireProf(); } catch (e) { sz.innerHTML = '<p class="erreur">Base illisible : ' + esc(e.message) + "</p>"; return; } }
+    const miens = P.prof.filter(x => x.sorte === "questionnaire").sort((a, b) => (b.maj || 0) - (a.maj || 0));
+    sz.innerHTML = miens.length ? miens.map(x => '<div class="arch" data-mien="' + esc(x.id) + '"><span><b>' + esc(x.titre) + "</b><small>" + x.questions.length + " questions · " + esc(dateFr(x.maj || 0)) + "</small></span><span>›</span></div>").join("")
+      : '<p class="vide">Aucun questionnaire enregistré. Importez un fichier ou collez un texte, puis « Enregistrer dans Mes questionnaires ».</p>';
+    sz.querySelectorAll("[data-mien]").forEach(el => el.onclick = () => {
+      const x = P.prof.find(y => y.id === el.dataset.mien);
+      nouveauBrouillon({ titre: x.titre, questions: x.questions.map(Q.normaliser).filter(Boolean), fil: x.fil || fil, source: "miens", id: x.id });
+    });
+  } else if (P.source === "fichier") {
+    sz.innerHTML = '<p class="aide" style="margin-top:0">Le fichier .xlsx au modèle d\'import de Socrative (celui des collections), ou un fichier .txt au format texte. Il est lu sur cet appareil.</p>'
+      + '<input type="file" id="fichier" accept=".xlsx,.txt,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">';
+    $("fichier").onchange = async ev => {
+      const f = ev.target.files[0]; if (!f) return;
+      try {
+        const r = /\.xlsx$/i.test(f.name) ? await Q.lireSocrative(await f.arrayBuffer()) : Q.lireTexte(await f.text());
+        if (!r.questions.length) { toast(r.erreurs[0] || "Aucune question reconnue."); return; }
+        nouveauBrouillon({ titre: r.titre || f.name.replace(/\.(xlsx|txt)$/i, "").replace(/_/g, " "), questions: r.questions, fil, source: "fichier", erreurs: r.erreurs });
+      } catch (e) { console.error(e); toast("Fichier illisible : " + e.message); }
+    };
+  } else {
+    sz.innerHTML = '<p class="aide" style="margin-top:0">Une question par bloc : « 1. Énoncé », puis les propositions « a) … », la bonne marquée d\'une étoile « *b) … » (plusieurs étoiles : choix multiples), '
+      + "éventuellement « Explication : … ». Valeur numérique : « = 1,2e7 Pa (2 %) » à la place des propositions. Sans proposition : réponse courte.</p>"
+      + '<textarea class="colle" id="colle" placeholder="1. Un fluide incompressible est un fluide dont :\n*a) la masse volumique est constante\nb) la pression est constante\nExplication : son volume ne varie pas.\n\n2. 120 bar valent, en pascals :\n= 1,2e7 Pa (2 %)"></textarea>'
+      + '<div class="actions"><button class="gros" id="lire-colle">Lire les questions</button></div>';
+    $("lire-colle").onclick = () => {
+      const r = Q.lireTexte($("colle").value);
+      if (!r.questions.length) { toast("Aucune question reconnue : vérifier « 1. » devant chaque question."); return; }
+      nouveauBrouillon({ titre: "Questionnaire du " + new Date().toLocaleDateString("fr-FR"), questions: r.questions, fil, source: "texte", erreurs: r.erreurs });
+    };
+  }
+  rendreBrouillon();
+}
+function nouveauBrouillon(b) {
+  P.brouillon = Object.assign({ coches: b.questions.map(() => true) }, b);
+  rendreBrouillon();
+  const z = $("brouillon"); if (z) z.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function rendreBrouillon() {
+  const z = $("brouillon"), b = P.brouillon;
+  if (!z) return;
+  if (!b) { z.innerHTML = ""; return; }
+  const nb = b.coches.filter(Boolean).length, inconnues = b.questions.filter((q, i) => b.coches[i] && q.t !== "libre" && !Q.connue(q)).length;
+  let h = '<div class="carte"><h3>2. Choisir les questions (' + nb + " / " + b.questions.length + ")</h3>";
+  h += '<label class="lab" for="b-titre">Titre vu par les élèves</label><input class="champ-texte" id="b-titre" value="' + esc(b.titre) + '">';
+  if (b.erreurs && b.erreurs.length) h += '<div class="avert">' + b.erreurs.map(esc).join("<br>") + "</div>";
+  if (inconnues) h += '<div class="avert">' + inconnues + " question" + (inconnues > 1 ? "s" : "") + " sans bonne réponse indiquée : non notée" + (inconnues > 1 ? "s" : "") + " (en mode piloté, la bonne réponse se choisit pendant la séance).</div>";
+  h += '<div class="ligne-opt"><button class="mini" id="b-tout">Tout cocher</button><button class="mini" id="b-rien">Tout décocher</button></div><div class="qs">';
+  b.questions.forEach((q, i) => {
+    const rep = q.t === "num" && q.num && isFinite(q.num.v) ? "= " + nbFr(q.num.v) + " " + (q.num.u || "") : q.b ? "réponse " + q.b.map(k => Q.LETTRES[k]).join(", ") : q.t === "libre" ? "non notée" : "bonne réponse inconnue";
+    h += '<label class="qi' + (b.coches[i] ? "" : " off") + '"><input type="checkbox" data-q="' + i + '"' + (b.coches[i] ? " checked" : "") + '><span class="tx"><span class="ty">' + esc(Q.TYPES[q.t]) + "</span>"
+      + esc(Q.sansBalises(q.q).slice(0, 160)) + "<small>" + (q.choix ? q.choix.map((c, k) => Q.LETTRES[k] + ") " + Q.sansBalises(c).slice(0, 40)).join("  ·  ") + " — " : "") + esc(rep) + "</small></span></label>";
+  });
+  h += "</div>";
+  if (b.source === "fichier" || b.source === "texte" || b.source === "miens") h += '<div class="actions"><button class="gros sec" id="b-garder">' + (b.source === "miens" ? "Enregistrer les changements" : "Enregistrer dans Mes questionnaires") + "</button>"
+    + (b.source === "miens" ? '<button class="gros danger" id="b-suppr">Supprimer ce questionnaire</button>' : "") + "</div>";
+  h += "</div>";
+  const m = reglage("direct.mode") || "pilote", f = reglage("direct.formatif") !== "non", mel = reglage("direct.melange") !== "non";
+  h += '<div class="carte"><h3>3. Lancer pour ' + esc(libClasse(CLASSE)) + "</h3>"
+    + '<div class="ligne-opt"><label><input type="radio" name="mode" value="pilote"' + (m === "pilote" ? " checked" : "") + "> Piloté, question par question</label>"
+    + '<label><input type="radio" name="mode" value="rythme"' + (m === "rythme" ? " checked" : "") + "> À son rythme</label></div>"
+    + '<div class="ligne-opt"><label><input type="radio" name="form" value="oui"' + (f ? " checked" : "") + "> Formatif (correction tout de suite)</label>"
+    + '<label><input type="radio" name="form" value="non"' + (f ? "" : " checked") + "> Noté (correction quand vous la montrez)</label></div>"
+    + '<div class="ligne-opt" id="opt-rythme"><label><input type="checkbox" id="melange"' + (mel ? " checked" : "") + "> Mélanger questions et propositions</label>"
+    + '<label>Heure limite (facultatif) <input type="datetime-local" id="fin"></label></div>'
+    + '<div class="actions"><button class="gros" id="b-lancer"' + (nb ? "" : " disabled") + ">Lancer (" + nb + " question" + (nb > 1 ? "s" : "") + ")</button></div></div>";
+  z.innerHTML = h;
+  $("b-titre").oninput = ev => { b.titre = ev.target.value; };
+  z.querySelectorAll("[data-q]").forEach(c => c.onchange = () => { b.coches[+c.dataset.q] = c.checked; rendreBrouillon(); });
+  $("b-tout").onclick = () => { b.coches = b.coches.map(() => true); rendreBrouillon(); };
+  $("b-rien").onclick = () => { b.coches = b.coches.map(() => false); rendreBrouillon(); };
+  const majOpt = () => { $("opt-rythme").style.display = z.querySelector("[name=mode]:checked").value === "rythme" ? "" : "none"; };
+  z.querySelectorAll("[name=mode]").forEach(r => r.onchange = majOpt); majOpt();
+  const g = $("b-garder");
+  if (g) g.onclick = async () => {
+    try {
+      const id = b.id || await idOpaque("direct|questionnaire|" + idAleatoire());
+      await ecrireProf(id, { sorte: "questionnaire", v: 1, titre: b.titre, fil: b.fil, questions: b.questions.filter((q, i) => b.coches[i]), maj: maintenant() });
+      b.id = id; P.profLu = false; toast("Enregistré dans « Mes questionnaires ».");
+    } catch (e) { toast("Échec : " + e.message); }
+  };
+  const sp = $("b-suppr");
+  if (sp) sp.onclick = () => confirmer("Le questionnaire « " + b.titre + " » est supprimé (les séances passées restent).", async () => {
+    await deleteDoc(doc(db, "direct-prof", b.id)); P.profLu = false; P.brouillon = null; rendrePreparer(); toast("Supprimé.");
+  });
+  $("b-lancer").onclick = () => {
+    const mode = z.querySelector("[name=mode]:checked").value, formatif = z.querySelector("[name=form]:checked").value === "oui";
+    const melange = $("melange").checked, finv = $("fin").value, fin = finv ? new Date(finv).getTime() : 0;
+    if (fin && fin < maintenant()) { toast("L'heure limite est déjà passée."); return; }
+    reglage("direct.mode", mode); reglage("direct.formatif", formatif ? "oui" : "non"); reglage("direct.melange", melange ? "oui" : "non");
+    const qs = b.questions.filter((q, i) => b.coches[i]);
+    avantLancer(() => lancer({ titre: b.titre, questions: qs, fil: b.fil }, { mode, formatif, melange: mode === "rythme" && melange, fin: mode === "rythme" ? fin : 0 }));
+  };
+}
+/* une séance déjà ouverte se ferme (et s'archive) avant d'en lancer une autre */
+function avantLancer(go) {
+  const f = () => go().catch(e => { console.error(e); toast("Échec : " + e.message); });
+  if (ouverte()) confirmer("Une séance est ouverte pour " + libClasse(CLASSE) + " (« " + P.complet.titre + " ») : elle sera fermée et ses résultats archivés.", async () => { await fermer(true); f(); }, { libelle: "Fermer et lancer", danger: false });
+  else f();
+}
+
+/* ------------------------------------------------------------------ rendu : séances passées */
+async function rendrePassees() {
+  const z = $("v-passees");
+  if (!P.profLu) {
+    z.innerHTML = '<p class="vide">Lecture des séances…</p>';
+    try { await lireProf(); } catch (e) { z.innerHTML = '<p class="erreur">Base illisible : ' + esc(e.message) + "</p>"; return; }
+  }
+  if (P.vueArchive) { rendreArchive(z, P.prof.find(x => x.id === P.vueArchive)); return; }
+  const arch = P.prof.filter(x => x.sorte === "archive" && x.classe === CLASSE).sort((a, b) => (b.debut || 0) - (a.debut || 0));
+  if (!arch.length) { z.innerHTML = '<p class="vide">Aucune séance passée pour ' + esc(libClasse(CLASSE)) + ".</p>"; return; }
+  z.innerHTML = '<div class="carte">' + arch.map(a => {
+    const notes = a.reponses.map(r => Q.score(a.questions, propresDe(a, r)).sur20).filter(x => x !== null);
+    const moy = notes.length ? Math.round(notes.reduce((s, x) => s + x, 0) / notes.length * 10) / 10 : null;
+    return '<div class="arch" data-arch="' + esc(a.id) + '"><span><b>' + esc(a.titre) + "</b><small>" + esc(dateFr(a.debut)) + " · " + esc(Q.MODES[a.mode] || a.mode) + " · " + a.reponses.length + " élève" + (a.reponses.length > 1 ? "s" : "")
+      + (moy !== null ? " · moyenne " + nbFr(moy) + "/20" : "") + "</small></span><span>›</span></div>";
+  }).join("") + "</div>";
+  z.querySelectorAll("[data-arch]").forEach(el => el.onclick = () => { P.vueArchive = el.dataset.arch; rendrePassees(); });
+}
+function propresDe(a, r) {
+  const res = {};
+  a.questions.forEach((q, i) => { const x = Q.reponsePropre(q, (r.r || {})[String(i)]); if (x) res[i] = x; });
+  return res;
+}
+function lignesArchive(a) {
+  const qs = a.questions.map(q => Q.normaliser(q) || { t: "libre", q: "" });
+  const par = new Map(a.reponses.map(r => [r.identifiant || r.uid, r]));
+  const classe = (R && R.eleves || []).filter(e => e.classe === a.classe);
+  const lignes = classe.map(e => ({ e: personne(e.id, e.prenom), r: par.get(e.id) || null, id: e.id }));
+  for (const r of a.reponses) if (!classe.some(e => e.id === r.identifiant)) lignes.push({ e: personne(r.identifiant, r.prenom), r, id: r.identifiant });
+  lignes.sort((x, y) => x.e.tri.localeCompare(y.e.tri, "fr"));
+  return { qs, lignes };
+}
+function rendreArchive(z, a) {
+  if (!a) { P.vueArchive = null; rendrePassees(); return; }
+  const { qs, lignes } = lignesArchive(a);
+  let h = '<button class="mini" id="a-retour">← Toutes les séances</button><div class="carte" style="margin-top:10px"><h3>' + esc(a.titre) + '</h3><p class="aide" style="margin:0">' + esc(dateFr(a.debut))
+    + " · " + esc(Q.MODES[a.mode] || a.mode) + " · " + (a.formatif ? "formatif" : "noté") + " · " + esc(libClasse(a.classe)) + "</p>";
+  const parQ = qs.map((q, i) => { let ok = 0, tot = 0; for (const l of lignes) { if (!l.r) continue; const x = Q.reponsePropre(q, (l.r.r || {})[String(i)]); if (x) { tot++; if (Q.juste(q, x)) ok++; } } return Q.connue(q) && tot ? pct(ok, tot) + "%" : ""; });
+  h += '<div class="grille-r tab"><table><thead><tr><th>Élève</th>' + qs.map((q, i) => '<th class="c" title="' + esc(Q.sansBalises(q.q).slice(0, 120)) + '">' + (i + 1) + "</th>").join("") + '<th class="c">/20</th></tr>'
+    + '<tr><th style="font-weight:500;color:var(--gris)">Réussite</th>' + parQ.map(x => '<th class="c" style="font-weight:500">' + x + "</th>").join("") + "<th></th></tr></thead><tbody>";
+  for (const l of lignes) {
+    const pr = l.r ? propresDe(a, l.r) : {}, sc = Q.score(qs, pr);
+    h += '<tr><td class="nom">' + esc(l.e.aff) + "</td>" + qs.map((q, i) => {
+      const x = pr[i]; if (!x) return '<td class="c"></td>';
+      const j = Q.juste(q, x);
+      return '<td class="c ' + (j === true ? "ok" : j === false ? "ko" : "att") + '" title="' + esc(Q.texteReponse(q, x)) + '">' + (j === true ? "✓" : j === false ? "✗" : "•") + "</td>";
+    }).join("") + '<td class="num">' + (l.r ? (sc.sur20 !== null ? nbFr(sc.sur20) : "") : "abs") + "</td></tr>";
+  }
+  h += "</tbody></table></div>";
+  h += '<div class="actions"><button class="gros" id="a-csv">Exporter (CSV, Excel)</button><button class="gros sec" id="a-pronote">Copier les notes pour Pronote</button><button class="gros danger" id="a-suppr">Supprimer</button></div>'
+    + '<p class="aide">Pronote : les notes sur 20 dans l\'ordre alphabétique de la classe, une par ligne (« Abs » pour un élève sans réponse), à coller dans la colonne du devoir.</p></div>';
+  z.innerHTML = h;
+  $("a-retour").onclick = () => { P.vueArchive = null; rendrePassees(); };
+  $("a-csv").onclick = () => {
+    const tete = ["Nom", "Prénom", "Identifiant"].concat(qs.map((q, i) => "Q" + (i + 1))).concat(["Bonnes", "Notées", "Note /20", "Rendu"]);
+    const corps = lignes.map(l => {
+      const pr = l.r ? propresDe(a, l.r) : {}, sc = Q.score(qs, pr);
+      return [l.e.nom, l.e.prenom, l.id].concat(qs.map((q, i) => { const x = pr[i]; if (!x) return ""; const j = Q.juste(q, x); return Q.texteReponse(q, x) + (j === true ? " ✓" : j === false ? " ✗" : ""); }))
+        .concat(l.r ? [sc.ok, sc.notees, sc.sur20 === null ? "" : nbFr(sc.sur20), l.r.fini ? "oui" : ""] : ["", "", "abs", ""]);
+    });
+    const questions = [[""], ["Questions"]].concat(qs.map((q, i) => ["Q" + (i + 1), Q.sansBalises(q.q), q.t === "num" && q.num ? nbFr(q.num.v) + " " + (q.num.u || "") : q.b ? q.b.map(k => Q.LETTRES[k]).join("") : ""]));
+    telecharger("questions-direct_" + a.classe + "_" + new Date(a.debut).toISOString().slice(0, 10) + ".csv", csv([tete].concat(corps).concat(questions)), "text/csv;charset=utf-8");
+  };
+  $("a-pronote").onclick = async () => {
+    const t = lignes.filter(l => R && R.eleves.some(e => e.id === l.id)).map(l => { if (!l.r) return "Abs"; const sc = Q.score(qs, propresDe(a, l.r)); return sc.sur20 === null ? "" : nbFr(sc.sur20); }).join("\n");
+    toast(await copier(t) ? "Notes copiées (" + t.split("\n").length + " lignes)." : "Copie impossible.");
+  };
+  $("a-suppr").onclick = () => confirmer("Les résultats de cette séance sont supprimés définitivement.", async () => {
+    await deleteDoc(doc(db, "direct-prof", a.id)); P.prof = P.prof.filter(x => x.id !== a.id); P.vueArchive = null; rendrePassees();
+  }, { saisie: "SUPPRIMER" });
+}
+
+/* ------------------------------------------------------------------ écran du vidéoprojecteur (sans aucun nom) */
+function rendreEcran() {
+  const z = $("ecran"), s = P.seance;
+  document.body.classList.add("ecran");
+  const url = SITE + PAGE_ELEVE;
+  let h = '<div class="ec"><div class="ec-haut"><h1>' + esc(s && s.etat === "ouverte" ? s.titre : "Questions en direct") + "</h1>";
+  if (!s || s.etat !== "ouverte") {
+    z.innerHTML = h + '</div><div class="ec-corps"><div class="ec-q"><p class="ec-msg">Pas de séance en cours pour ' + esc(libClasse(CLASSE)) + ".</p></div>"
+      + '<div class="ec-qr">' + svgQr(url) + "<code>" + esc(url) + "</code></div></div></div>";
+    return;
+  }
+  const qs = Array.isArray(s.questions) ? s.questions.map(q => Q.normaliser(q) || { t: "libre", q: "" }) : [];
+  const reps = [...P.reponses.values()].filter(r => r.sid === s.sid), nEleves = roster().length;
+  if (s.mode === "rythme") {
+    const rendus = reps.filter(r => r.fini).length;
+    h += '<span class="n">' + reps.length + " <small>/ " + nEleves + " ont commencé · " + rendus + " rendu" + (rendus > 1 ? "s" : "") + "</small></span></div>";
+    h += '<div class="ec-corps"><div class="ec-q">';
+    if (s.corrige || s.formatif) {
+      h += '<div class="ec-c">' + qs.map((q, i) => {
+        if (!Q.connue(q)) return "";
+        let ok = 0, tot = 0; for (const r of reps) { const x = Q.reponsePropre(q, (r.r || {})[String(i)]); if (x) { tot++; if (Q.juste(q, x)) ok++; } }
+        const p = pct(ok, tot);
+        return '<div class="ec-l"><span class="l">' + (i + 1) + '</span><div class="b"><i style="width:' + p + '%"></i><span>' + esc(Q.sansBalises(q.q).slice(0, 70)) + '</span></div><span class="p">' + (tot ? p + " %" : "") + "</span></div>";
+      }).join("") + "</div>";
+    } else h += '<p class="ec-msg">' + qs.length + " questions, chacun à son rythme." + (s.fin ? " À rendre avant " + esc(dateFr(s.fin).replace(/^\S+ \S+ \S+ /, "")) + "." : "") + "</p>";
+    h += '</div><div class="ec-qr">' + svgQr(url) + "<code>" + esc(url) + "</code></div></div>";
+  } else {
+    const i = s.cour, q = qs[i];
+    const rep = q ? repartition(q, i) : { total: 0, n: [] };
+    h += '<span class="n">' + rep.total + " <small>/ " + nEleves + " réponse" + (rep.total > 1 ? "s" : "") + "</small></span></div>";
+    h += '<div class="ec-corps"><div class="ec-q">';
+    if (q) {
+      h += '<p class="ec-msg" style="font-size:1.4vw;margin:0 0 .6vw">' + (s.mode === "rapide" ? "Question rapide" : "Question " + (i + 1) + (s.nb ? " / " + s.nb : "")) + "</p>";
+      h += '<div class="e">' + q.q + "</div>";
+      const voir = s.phase !== "question", bonne = s.phase === "correction" && Q.connue(q);
+      if (q.choix) h += '<div class="ec-c">' + q.choix.map((txt, k) => {
+        const p = pct(rep.n[k], rep.total), bon = bonne && q.b.includes(k);
+        return '<div class="ec-l' + (bon ? " bon" : bonne ? " terne" : "") + '"><span class="l">' + (k === q.jnsp ? "?" : Q.LETTRES[k]) + '</span><div class="b"><i style="width:' + (voir ? p : 0) + '%"></i><span>' + txt + '</span></div><span class="p">' + (voir ? p + " %" : "") + "</span></div>";
+      }).join("") + "</div>";
+      else if (voir && q.t === "num") h += '<div class="ec-libres">' + rep.reps.map(r => "<span>" + esc(r.j ? "?" : nbFr(r.n)) + "</span>").join("") + "</div>"
+        + (bonne ? '<div class="ec-expl">Attendu : ' + esc(nbFr(q.num.v)) + " " + esc(q.num.u || "") + " — " + pct(rep.justes, rep.total) + " % de réponses justes</div>" : "");
+      else if (voir && q.t === "libre") h += '<div class="ec-libres">' + rep.reps.map(r => "<span>" + esc(r.j ? "?" : r.x) + "</span>").join("") + "</div>";
+      if (bonne && q.expl) h += '<div class="ec-expl">' + q.expl + "</div>";
+    } else h += '<p class="ec-msg">Le questionnaire va commencer.</p>';
+    h += "</div>" + (s.phase === "question" ? '<div class="ec-qr">' + svgQr(url) + "<code>" + esc(url) + "</code></div>" : "") + "</div>";
+  }
+  h += '<div class="ec-bas"><span>' + esc(libClasse(CLASSE)) + '</span><button type="button" id="plein">Plein écran</button></div></div>';
+  z.innerHTML = h;
+  const pl = $("plein"); if (pl) pl.onclick = () => { const d = document.documentElement; (d.requestFullscreen || d.webkitRequestFullscreen || (() => { })).call(d); };
+  if (ND && s.fil) ND.surveillerImages(z, s.fil);
+}
+
+/* ------------------------------------------------------------------ navigation, démarrage */
+function montrerVue(v) {
+  document.querySelectorAll("nav.bas button").forEach(x => x.classList.toggle("on", x.dataset.v === v));
+  document.querySelectorAll(".vue").forEach(x => x.classList.toggle("on", x.id === "v-" + v));
+  if (v === "preparer") rendrePreparer();
+  if (v === "passees") rendrePassees();
+  if (v === "seance") rendreSeance();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll("nav.bas button").forEach(b => b.addEventListener("click", () => montrerVue(b.dataset.v)));
+$("ouvrir-ecran").onclick = () => window.open("direct.html?ecran=" + encodeURIComponent(CLASSE), "ecran-direct");
+
+garde($("verrou")).then(async () => {
+  try { R = await eleves(); } catch (e) { R = { classes: {}, eleves: [] }; toast("Liste des élèves illisible : les prénoms seuls s'afficheront."); }
+  try { P.comptes = await comptes(); } catch (e) { P.comptes = []; }
+  const classes = Object.values(CLASSES_DE).flat();
+  let c = ECRAN && classes.includes(ECRAN) ? ECRAN : reglage("direct.classe");
+  if (!classes.includes(c)) c = classes[0];
+  if (ECRAN) { $("ecran").hidden = false; document.title = "Écran — " + libClasse(c); }
+  else {
+    $("contenu").hidden = false; $("nav").hidden = false;
+    $("classe").innerHTML = classes.map(x => '<option value="' + esc(x) + '"' + (x === c ? " selected" : "") + ">" + esc(libClasse(x)) + "</option>").join("");
+    $("classe").onchange = ev => { P.brouillon = null; P.vueArchive = null; suivreClasse(ev.target.value).then(() => { if ($("v-preparer").classList.contains("on")) rendrePreparer(); }); };
+  }
+  await suivreClasse(c);
+});
+window.__DIRECT_PROF = { P, Q };

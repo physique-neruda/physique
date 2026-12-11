@@ -262,3 +262,39 @@ avec la clé de la filière : rien de l'énoncé n'est en clair dans la page du 
   Ouverte comme simple fichier, la page reste sans aucun appel réseau, comme la v2.1.
 - **Taille** : la base limite un document à 1 Mo ; la page refuse d'envoyer plus de 800 000 caractères. Les autres champs
   de `reglages/prof` (repères du comportement et des partages) ne sont jamais touchés (écritures en fusion de champs).
+
+## v65.19 (11 décembre 2026) : Questions en direct
+
+`direct.html` + `direct.js` (les deux clés) : des questionnaires façon Socrative avec les comptes du site. Page de l'élève :
+`../entrainement/direct.html` (+ `direct.js`) ; ce qui est commun aux deux : `../entrainement/direct-commun.js` (lecture
+des fichiers, calcul des scores ; testé par `node --test entrainement/tests/direct.test.mjs`). L'élève connecté n'a aucun
+code de salle à taper : la page écoute la séance de SA classe ; un bandeau « Questionnaire en cours » s'affiche aussi en
+tête de l'accueil et de « Mon espace » (`commun/bandeau-direct.js`).
+
+- **Trois modes** : *piloté* (question par question : réponses reçues avec les prénoms de ceux qui ont répondu,
+  « Fermer les réponses et montrer les résultats », « Montrer la bonne réponse », « Question suivante », « Rouvrir ») ;
+  *à son rythme* (tableau élèves × questions qui se remplit en direct, réussite par question, les plus ratées, réponses
+  courtes en clair ; heure limite facultative ; l'élève « rend ») ; *question rapide* (A ou B jusqu'à A à E, vrai/faux,
+  nombre, réponse courte, posée à l'oral ; la bonne réponse se touche après coup ; les suivantes s'enchaînent).
+- **Formatif** : la correction suit chaque réponse. **Noté** : rien avant que le professeur la montre ; la bonne réponse
+  n'est même pas dans la base lue par l'élève avant ce moment.
+- **Sources** : bilans et prérequis du site (catalogue, `qcm-<filière>-<chapitre>`) ; fichier `.xlsx` au modèle d'import
+  de Socrative (colonne A le type, B la question, C à G les propositions, H à L les bonnes lettres, M l'explication),
+  lu sur l'appareil, accents compris ; texte collé ou `.txt` au format des collections (`1. Question`, `*a) bonne`,
+  `b) …`, `Explication : …`, `= 1,2e7 Pa (2 %)` pour une valeur numérique, rien pour une réponse courte) ;
+  « Mes questionnaires » (enregistrés chiffrés).
+- **Écran du vidéoprojecteur** : `direct.html?ecran=<classe>` (bouton dans la page), sans aucun nom : la question, le QR
+  code de la page élève pendant qu'elle est ouverte, le nombre de réponses, puis les barres et la bonne réponse.
+- **Séances passées** : à la fermeture (ou au lancement d'une autre séance pour la classe), la séance et toutes les
+  réponses sont archivées CHIFFRÉES ; tableau par élève (noms de la liste chiffrée, élèves absents compris), export CSV
+  (Excel) et « Copier les notes pour Pronote » (une note sur 20 par ligne, ordre alphabétique, « Abs »). Note = bonnes
+  réponses / questions notées × 20 ; « je ne sais pas » compte faux ; une réponse courte n'est pas notée.
+- **Base (règles v9)** : `direct/{classe}` (la séance telle que l'élève la voit, écrite ici), `direct/{classe}/reponses/{uid}`
+  (écrites par l'élève seul, séance ouverte de SA classe, numéro de séance en cours, avant l'heure limite + 2 min),
+  `direct-prof/{opaque}` (chiffrés, professeur seul : questionnaire complet de la séance en cours, questionnaires
+  enregistrés, archives). Les réponses d'une séance passée sont effacées de la base au lancement de la suivante.
+- **Quotas gratuits** (50 000 lectures et 20 000 écritures par jour, remis à zéro vers 9 h) : une séance de 30 élèves et
+  20 questions coûte environ 4 000 lectures (règles comprises) et 650 écritures.
+- Limites connues : une séance à la fois par classe ; l'heure de la réponse est celle du téléphone (la base ne vérifie
+  que l'heure limite) ; les questions d'un bilan du site sont déjà lisibles par un élève connecté qui fouille son
+  navigateur : pour une évaluation notée, préférer un questionnaire importé.

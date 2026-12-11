@@ -91,7 +91,8 @@ form.porte.code-prof{max-width:440px;margin-top:16px}
 <script src="commun/mesures.js?v=65"></script>
 <script type="module">
   /* le compte (SDK Firebase depuis www.gstatic.com) : seulement sur le site publié */
-  if (window.ACCES2) import("./entrainement/compte.js?v=65").catch(function (e) { console.warn("Compte indisponible :", e && e.message); });
+  if (window.ACCES2) import("./entrainement/compte.js?v=65").then(function () { import("./commun/bandeau-direct.js?v=65.19").catch(function () { }); })
+    .catch(function (e) { console.warn("Compte indisponible :", e && e.message); });
 </script>
 <script>
 "use strict";

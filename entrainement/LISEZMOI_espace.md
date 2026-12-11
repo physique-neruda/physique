@@ -160,3 +160,15 @@ compte élève.
   (correction Reed-Solomon et flux de données conformes) ; 52 vérifications dans Chrome avec un faux SDK et des
   clés d'essai (élève avec et sans code, invité, prof, document d'un autre compte, document piégé, code échu,
   règles v8 absentes, deux sites, téléphone 375 px en thème sombre).
+
+## v65.19 (11 décembre 2026) : « Questions en direct »
+
+- `direct.html` + `direct.js` : la page de l'élève pendant un questionnaire lancé par le professeur (espace prof ›
+  Questions en direct). Connexion obligatoire ; ni invité, ni compte prof ou collègue. La page écoute `direct/{classe}`
+  (règles v9) et écrit les réponses dans `direct/{classe}/reponses/{uid}` (un document, réécrit à chaque réponse) ;
+  copie de secours dans le `localStorage` (`neruda.direct.<uid>`). Les figures des bilans du site s'ouvrent avec la clé
+  de la filière (`NerudaDonnees.surveillerImages`).
+- `direct-commun.js` (module ES) : formats des questions et des réponses, lecture des fichiers Socrative et du format
+  texte, notation ; partagé avec `prof/direct.js`. Tests : `node --test entrainement/tests/direct.test.mjs`.
+- `../commun/bandeau-direct.js` : chargé après `compte.js` par l'accueil et par « Mon espace » ; bandeau « Questionnaire
+  en cours » vers `direct.html` tant qu'une séance de la classe est ouverte.

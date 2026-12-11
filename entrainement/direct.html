@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Questions en direct</title>
+<meta name="theme-color" content="#EDF1F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F1419" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="../commun/theme.css?v=64">
+<!-- Questions en direct (site v65.19, décembre 2026) : la page de l'élève pendant un questionnaire lancé par le
+     professeur depuis l'espace prof (prof/direct.html). Page en clair, sans contenu : les questions arrivent par la
+     base (direct/{classe}), une fois l'élève connecté. Logique : direct.js ; ce qui est commun avec la page du
+     professeur : direct-commun.js. -->
+<style>
+body.direct{margin:0;background:var(--papier);color:var(--encre);font-family:var(--police);font-size:16px;line-height:1.45}
+.d-tete{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:8px 14px;
+  padding-top:calc(8px + env(safe-area-inset-top,0px));background:var(--surface);border-bottom:1px solid var(--trait)}
+.d-tete .retour{margin:0;flex:none}
+.d-titre{flex:1;min-width:0}
+.d-titre h1{margin:0;font-size:1.05rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-titre p{margin:0;color:var(--ardoise);font-size:.82rem}
+.d-pt{width:9px;height:9px;border-radius:50%;background:var(--vert);flex:none}
+.d-pt.hors{background:var(--orange)}
+.d-app{max-width:720px;margin:0 auto;padding:12px 12px 40px}
+.d-attente{color:var(--ardoise);text-align:center;margin:40px 0}
+.d-carte{background:var(--surface);border:1px solid var(--trait);border-radius:14px;padding:14px 16px;margin:12px 0}
+.d-num{margin:0 0 6px;font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--ardoise);display:flex;justify-content:space-between;gap:8px}
+.d-q{font-size:1.08rem;font-weight:600;margin:0 0 12px;line-height:1.35}
+.d-q img,.d-expl img{max-width:100%;height:auto;background:#fff;border-radius:8px}
+.d-choix{display:flex;flex-direction:column;gap:9px;margin:0;padding:0;list-style:none}
+.d-c{width:100%;display:flex;gap:11px;align-items:flex-start;text-align:left;font:inherit;font-size:1rem;color:var(--encre);cursor:pointer;
+  background:var(--surface);border:1.5px solid var(--trait-fort);border-radius:12px;padding:12px 13px;min-height:52px}
+.d-c .l{font-weight:800;color:var(--signal);flex:none;min-width:1.2em}
+.d-c.pris{border-color:var(--signal);background:var(--signal-doux)}
+.d-c.bon{border-color:var(--vert);background:var(--vert-doux)}
+.d-c.bon .l{color:var(--vert)}
+.d-c.faux{border-color:var(--alerte);background:color-mix(in srgb,var(--alerte) 10%,var(--surface))}
+.d-c.faux .l{color:var(--alerte)}
+.d-c:disabled{cursor:default;opacity:1}
+.d-c.terne{opacity:.6}
+.d-c .coche{margin-left:auto;font-weight:800}
+.d-c.jnsp{border-style:dashed;color:var(--ardoise)}
+.d-champ{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.d-champ input,.d-champ textarea{font:inherit;font-size:1.1rem;padding:11px 12px;border-radius:11px;border:1.5px solid var(--trait-fort);
+  background:var(--surface);color:var(--encre);flex:1 1 180px;min-width:0}
+.d-champ textarea{min-height:80px;resize:vertical;font-size:1rem}
+.d-champ .u{color:var(--ardoise);font-weight:600}
+.principal.d-env{margin-top:12px}
+.d-etat{margin:12px 0 0;padding:10px 12px;border-radius:10px;font-size:.95rem;background:var(--signal-doux)}
+.d-etat.ok{background:var(--vert-doux);color:var(--vert);font-weight:600}
+.d-etat.ko{background:color-mix(in srgb,var(--alerte) 10%,var(--surface));color:var(--alerte);font-weight:600}
+.d-etat.att{background:var(--orange-doux)}
+.d-expl{margin:10px 0 0;padding:10px 12px;border-left:4px solid var(--signal);background:var(--signal-doux);border-radius:8px;font-size:.95rem}
+.d-nav{display:flex;gap:8px;margin-top:14px}
+.d-nav button{flex:1}
+.d-pastilles{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.d-p{font:inherit;font-size:.85rem;font-weight:700;min-width:34px;height:34px;border-radius:17px;border:1.5px solid var(--trait);background:var(--surface);color:var(--ardoise);cursor:pointer}
+.d-p.fait{border-color:var(--signal);color:var(--signal)}
+.d-p.ici{background:var(--signal);border-color:var(--signal);color:#fff}
+.d-p.bon{border-color:var(--vert);color:var(--vert)}
+.d-p.ko{border-color:var(--alerte);color:var(--alerte)}
+.d-score{font-size:2.2rem;font-weight:800;color:var(--signal);margin:4px 0}
+.d-attend{display:flex;gap:10px;align-items:center;background:var(--signal-doux);border-radius:12px;padding:14px;margin:12px 0;font-weight:600}
+.tourne{width:18px;height:18px;border-radius:50%;border:3px solid var(--signal);border-right-color:transparent;animation:tourne 1s linear infinite;flex:none}
+@keyframes tourne{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.tourne{animation:none}}
+.d-bilan{width:100%;border-collapse:collapse;font-size:.92rem;margin-top:8px}
+.d-bilan td{padding:6px 4px;border-bottom:1px solid var(--trait);vertical-align:top}
+.d-bilan td.r{white-space:nowrap;font-weight:700;text-align:right}
+.d-pied{text-align:center;color:var(--ardoise);font-size:.85rem;padding:10px 0 24px}
+</style>
+</head>
+<body class="direct">
+<header class="d-tete">
+  <a class="retour" href="espace.html"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Mon espace</a>
+  <div class="d-titre"><h1 id="titre">Questions en direct</h1><p id="sous">Physique appliquée</p></div>
+  <span class="d-pt" id="pt" hidden title="Connexion"></span>
+</header>
+<main id="app" class="d-app" aria-live="polite">
+  <p class="d-attente">Ouverture…</p>
+</main>
+<footer class="pied d-pied"><p>M. Cronenberger</p></footer>
+<script src="../acces.js"></script>
+<script src="../commun/cles.js?v=65"></script>
+<script src="srs.js?v=65"></script>
+<script src="../commun/donnees.js?v=64.2"></script>
+<script src="../commun/connexion.js?v=64"></script>
+<script type="module">
+  import("./compte.js?v=65").catch(function (e) { console.warn("Compte indisponible :", e && e.message); });
+</script>
+<script type="module" src="direct.js?v=65.19"></script>
+<script>/* bouton-retour v1 */(function(a){if(!a)return;a.addEventListener('click',function(e){try{var r=document.referrer;if(r&&new URL(r).origin===location.origin&&!/\/animations\//.test(new URL(r).pathname)&&history.length>1){e.preventDefault();history.back();}}catch(x){}});})(document.querySelector('a.retour,#retourSite'));</script>
+</body>
+</html>
