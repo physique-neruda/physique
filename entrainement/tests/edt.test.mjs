@@ -34,6 +34,11 @@ test("correspondance avec les séances du cahier et les classes de l'espace prof
   const adm = l.find(e => /ANAL/.test(e.titre));
   assert.equal(adm.seance, "ADM"); assert.equal(adm.classe, "et1a"); assert.equal(adm.groupes, "STS1ETA");
   assert.equal(E.seanceDe({ groupes: "BTS TSMA 2", matiere: "" }), "TSMA2");
+  assert.equal(E.seanceDe({ groupes: "2BTSMA", matiere: "PHYSIQUE-CHIMIE" }), "TSMA2");   // noms réels Rostand
+  assert.equal(E.seanceDe({ groupes: "1BTSMA", matiere: "PHYSIQUE-CHIMIE" }), "TSMA1");
+  const r = E.analyser("BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:20261214T094000Z\nDTEND:20261214T113000Z\nSUMMARY:PHYSIQUE-CHIMIE - 2BTSMA\nCATEGORIES:Cours\nEND:VEVENT\nBEGIN:VEVENT\nDTSTART:20261214T073000Z\nDTEND:20261214T092000Z\nSUMMARY:Classe absente : PHYSIQUE-CHIMIE - 1BTSMA\nCATEGORIES:Cours - Classe absente\nEND:VEVENT\nBEGIN:VEVENT\nDTSTART:20261214T130000Z\nDTEND:20261214T143000Z\nSUMMARY:Réunion\nCATEGORIES:Agenda\nEND:VEVENT\nEND:VCALENDAR", "rostand");
+  assert.equal(r.length, 2);                                   // l'agenda de l'établissement est ignoré
+  assert.deepEqual(r.map(e => [e.debut, e.fin, e.seance, e.annule]), [["08:30", "10:20", "TSMA1", true], ["10:40", "12:30", "TSMA2", false]]);
   assert.equal(E.seanceDe({ groupes: "1STI2D1", matiere: "" }), "1STI2D classe");
 });
 test("jour, prochain cours (annulés sautés), semaine", () => {

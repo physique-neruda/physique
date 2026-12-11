@@ -105,6 +105,7 @@
     if (!ev.DTSTART) return null;
     var d = dateIcs(ev.DTSTART.p, ev.DTSTART.v), f = ev.DTEND ? dateIcs(ev.DTEND.p, ev.DTEND.v) : null;
     if (!d) return null;
+    if (ev.CATEGORIES && /^agenda$/i.test(desechapper(ev.CATEGORIES.v).trim())) return null;   // agenda de l'établissement (Rostand) : hors cours
     var cat = ev.CATEGORIES ? desechapper(ev.CATEGORIES.v) : "";
     var brut = ev.SUMMARY ? desechapper(ev.SUMMARY.v) : "";
     var titre = brut.replace(PREFIXES, "");
@@ -128,7 +129,7 @@
   // ------------------------------------------------------------------ correspondance avec le cahier de textes
   /* Noms Pronote (lycée Neruda, 2026-2027) : 1STI2D1, [1STI2D1P1], [1STI2D1P2] ; STS1CRSA ; STS2CRSA,
      [STS 2 CRSA SCOLAIRES] ; STS1ET (cours, [STS1ET SCOLAIRE 1]…), [STS1ETP1] (TP, groupe de M. Cronenberger) ;
-     STS1ETA (apprentis : physique → TP, ANAL.DIAGN.MAINTEN. → ADM). Lycée Rostand : TSMA 1re et 2e année. */
+     STS1ETA (apprentis : physique → TP, ANAL.DIAGN.MAINTEN. → ADM). Lycée Rostand : « PHYSIQUE-CHIMIE - 1BTSMA » / « 2BTSMA ». */
   function seanceDe(e) {
     var g = String(e.groupes || e.titre || "").toUpperCase().replace(/\s+/g, " "), m = String(e.matiere || "").toUpperCase();
     if (/1STI2D\d?P1\b/.test(g)) return "1STI2D G1";
@@ -136,7 +137,7 @@
     if (/1STI2D/.test(g)) return "1STI2D classe";
     if (/STS ?2 ?CRSA|2 ?CRSA/.test(g)) return "CRSA2";
     if (/STS ?1 ?CRSA|1 ?CRSA|CRSA/.test(g)) return "CRSA1";
-    if (/TSMA/.test(g)) return /(STS ?2|2 ?TSMA|TSMA ?2|2E|2ÈME)/.test(g) ? "TSMA2" : "TSMA1";
+    if (/TSMA/.test(g)) return /(STS ?2|\b2 ?B?TSMA|TSMA ?2|2E|2ÈME)/.test(g) ? "TSMA2" : "TSMA1";   // Rostand : 1BTSMA, 2BTSMA
     if (/STS1ETA\b|1 ?ETA\b/.test(g)) return /ANAL|DIAGN|MAINTEN/.test(m) ? "ADM" : "ET1 app TP";
     if (/STS1ETP1\b/.test(g)) return "ET1 TP";
     if (/STS1ETP2\b/.test(g)) return "";
