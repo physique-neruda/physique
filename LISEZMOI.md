@@ -2029,3 +2029,24 @@ La v65.15 **contient la v65.14** (même jour, jamais poussée seule) : un seul *
   `comptes_firebase.py cles` après le Push**. Les numéros des exercices du ch.6 sont décalés à partir de l'ex. 2.
 - Vérifié : atelier reconstruit avec `reconstruire_atelier_v7.py` puis site refait par `chiffrer.py` avec la vraie clé
   = dépôt v65.15 (`62882ca`), fichier pour fichier, avant toute modification.
+
+## Mise à jour du 11 décembre 2026 (v65.18) — BTS CRSA ch.5 (collection v27), animations des fluides avec jeux
+
+La v65.18 **contient la v65.17** (7/12, jamais poussée seule).
+
+- **BTS CRSA ch.5 v27** (session P5C) : trois activités. Nouveau type de document `activite_pression` (Activité 1, en
+  ouverture, sur `maquette-pression.html`) et `activite_ecoulement` (Activité 3, deux parties, sur
+  `conduite-deux-sections.html`) dans `DOCUMENTS["bts-crsa"]` ; `activite` devient « Activité 2 ». Cours, cours à
+  compléter, exercices (nouvel ex. 4 « Le cric hydraulique », anciens 4-8 → 5-9), bilan (14 questions) remplacés ;
+  prérequis inchangé (identique au pixel, PDF de la v26 gardé). Espace enseignant : corrigés des trois activités,
+  des exercices, oral (Q5) ; CCF et devoir inchangés. Questionnaire du ch.5 refait par `construire.py` (14 questions ;
+  cartes écrites à la main conservées). Titres des nouveaux corrigés dans `TITRES_PRIVES` de `chiffrer.py`.
+- **Animations `maquette-pression.html` v3 et `conduite-deux-sections.html` v2** (mêmes adresses : TSMA ch.3-4 et
+  CRSA ch.5) : onglets Jeux et Mon bilan ; clés `neruda.anim.maquette-pression` et `neruda.anim.conduite-deux-sections`
+  dans `SRS.SIMULATIONS`. Catalogue : CRSA ch.5 › TP, chacune juste avant son activité (751 entrées).
+- **Diaporamas** (espace enseignant, clé collègue) : CRSA ch.4 v6 et ch.5 v3 (outils v11).
+- **Corrigés à débloquer** du CRSA ch.5 : ex01 à **ex09**, `activite`, **`activite_pression`**, **`activite_ecoulement`**
+  (trois identifiants nouveaux : relancer `comptes_firebase.py cles`). Pour la fabrication, les trois passages
+  « \emph{Pour le professeur} » des activités 1 et 3 ont été mis dans `\noteprof{…}` (copie de travail seulement) :
+  sans cela le retrait des notes coupait l'encadré « enavance » et la compilation échouait. À reporter dans la
+  collection à sa prochaine version.

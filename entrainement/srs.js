@@ -393,7 +393,10 @@
     { cle: "anim-reseau-triphase", nom: "Le réseau triphasé", page: "animations/reseau-triphase.html", niveau: "BTS ET" },
     // v65.16 (4 décembre 2026) : puissances P, Q, S (même forme {v, maj, defis, comprendre}) ; deux points de vue (1re STI2D ch.6)
     { cle: "anim-puissances-pqs", nom: "Puissances active, réactive et apparente", page: "animations/puissances-pqs.html", niveau: "BTS" },
-    { cle: "neruda.anim.deux-points-de-vue", nom: "Deux points de vue", page: "animations/deux-points-de-vue.html", niveau: "1re STI2D" }
+    { cle: "neruda.anim.deux-points-de-vue", nom: "Deux points de vue", page: "animations/deux-points-de-vue.html", niveau: "1re STI2D" },
+    // v65.18 (décembre 2026) : jeux des animations de mécanique des fluides (TSMA ch.3-4, CRSA ch.5)
+    { cle: "neruda.anim.maquette-pression", nom: "La maquette pression-surface", page: "animations/maquette-pression.html", niveau: "BTS" },
+    { cle: "neruda.anim.conduite-deux-sections", nom: "Conduite à deux sections", page: "animations/conduite-deux-sections.html", niveau: "BTS" }
   ];
   SRS.estCleSimulation = function (cle) {
     if (cle.indexOf("instr-") === 0 || cle.indexOf("neruda.anim.") === 0) return true;

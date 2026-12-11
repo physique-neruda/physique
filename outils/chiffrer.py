@@ -524,6 +524,9 @@ TITRES_PRIVES = [  # (motif du nom de fichier, titre affiché) — le premier qu
     (r"^activite_corrige$", "Activité — corrigé"), (r"^activite2_corrige$", "Activité 2 — corrigé"),
     (r"^activite_anim_corrige$", "Activité sur animation — corrigé"),
     (r"^activite_banc_corrige$", "Activité au banc — corrigé"),
+    # v65.18 : BTS CRSA ch.5 (collection v27) : activité 1 (pression) et activité 3 (écoulement)
+    (r"^activite_pression_corrige$", "Activité 1 (pression) — corrigé"),
+    (r"^activite_ecoulement_corrige$", "Activité 3 (débit et Bernoulli) — corrigé"),
     (r"^a(\d)_(\w+)_corrige$", "Activité {0} ({1}) — corrigé"),
     (r"^ccf_corrige$", "Situation type CCF — corrigé"), (r"^devoir_corrige$", "Devoir type E32 — corrigé"),
     (r"^oral_corrige$", "Oral — corrigé"), (r"^e4_corrige$", "Sujet type E4 — corrigé"),
@@ -548,7 +551,7 @@ TITRES_PRIVES = [  # (motif du nom de fichier, titre affiché) — le premier qu
 ]
 ORDRE_PRIVE = ["prerequis", "cours_a_completer", "cours", "exercices", "bilan", "activite_prealable", "activite",
                "activite_rotation", "activite2", "corrige_seances", "test", "test_corrige", "test_bis_30min", "test_bis_30min_corrige",
-               "test_bis_1h", "test_bis_1h_corrige", "exercices_corrige", "approfondissement", "approfondissement_corrige", "activite_bis_3h_corrige", "activite_bis_2h_corrige", "activite_simulations_corrige", "activite_prealable_corrige", "activite_corrige", "activite2_corrige", "activite_rotation_corrige",
+               "test_bis_1h", "test_bis_1h_corrige", "exercices_corrige", "approfondissement", "approfondissement_corrige", "activite_bis_3h_corrige", "activite_bis_2h_corrige", "activite_simulations_corrige", "activite_prealable_corrige", "activite_pression_corrige", "activite_corrige", "activite_ecoulement_corrige", "activite2_corrige", "activite_rotation_corrige",
                "activite_anim_corrige", "activite_banc_corrige", "ccf", "ccf_corrige",
                "devoir", "devoir_corrige", "devoir2", "devoir2_corrige", "devoir3", "devoir3_corrige", "oral", "oral_corrige", "e4_sujet", "e4_dres",
                "e4_drep", "e4_corrige", "u51", "u51_corrige", "diagnostic_corrige"]
