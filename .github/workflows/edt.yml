@@ -1,0 +1,51 @@
+# Emploi du temps Pronote → espace prof (site v65.20). Voir outils/edt_robot.mjs et commun/edt.js.
+# Vers 6 h et 12 h, heure de Paris (deux passages à chaque fois, l'été comme l'hiver : 4 h, 5 h, 10 h et 11 h UTC).
+# Le dépôt est public : les liens Pronote sont chiffrés (edt/sources.enc), la clé est le secret EDT_CLE,
+# le résultat (edt.enc, chiffré) va dans la branche « edt », à part du site. Le journal n'affiche aucun lien ni cours.
+name: Emploi du temps (Pronote)
+on:
+  schedule:
+    - cron: "7 4,5,10,11 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: edt
+  cancel-in-progress: false
+jobs:
+  edt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Récupérer le robot (trois fichiers seulement)
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            /commun/edt.js
+            /outils/edt_robot.mjs
+            /edt/sources.enc
+          sparse-checkout-cone-mode: false
+      - name: Lecture précédente
+        run: |
+          mkdir -p "$RUNNER_TEMP/edt"
+          if git fetch -q --depth 1 origin edt 2>/dev/null; then git show FETCH_HEAD:edt.enc > "$RUNNER_TEMP/precedent.enc" 2>/dev/null || true; fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Lire Pronote
+        env:
+          EDT_CLE: ${{ secrets.EDT_CLE }}
+        run: node outils/edt_robot.mjs "$RUNNER_TEMP/precedent.enc" "$RUNNER_TEMP/edt/edt.enc"
+      - name: Publier dans la branche edt
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test -f "$RUNNER_TEMP/edt/edt.enc" || exit 0
+          cd "$RUNNER_TEMP/edt"
+          git init -q -b edt
+          git config user.name "robot-emploi-du-temps"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add edt.enc
+          git commit -q -m "Emploi du temps (chiffré)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" edt

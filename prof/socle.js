@@ -208,7 +208,7 @@ export async function ouvrirCode(code, garder) {
   prevenir();
 }
 export async function fermerCode() {
-  K = null; ELEVES = null;
+  K = null; ELEVES = null; KCOL = null;
   await coffreEcrire(null);
   oublier(session(), "prof-jeton"); oublier(session(), "acces-prive"); oublier(memoire(), "acces-prive");
   // v64 : la clé de l'espace enseignant se referme aussi sur le site ; et toutes les clés du site si c'est le
@@ -242,6 +242,35 @@ export async function cleCorrige(id) {
   if (!K) throw new Error("code enseignant manquant");
   if (!/^[a-z0-9-]+\.[a-z0-9]+\.[A-Za-z0-9_-]+$/.test(String(id || ""))) throw new Error("corrigé mal nommé");
   return versB64(await crypto.subtle.sign("HMAC", K.fichiers, TE.encode("neruda|corriges|cle|" + id)));
+}
+/* v65.20 : emploi du temps Pronote (commun/edt.js). Kedt = HMAC-SHA256(kpr, "neruda|edt|v1") : la clé AES-GCM du fichier
+   du robot et de l'import ; secretRobot() la donne en base64 pour le secret EDT_CLE du dépôt (affichée à la demande,
+   jamais écrite ailleurs). */
+export async function cleEdt() {
+  if (!K) throw new Error("code enseignant manquant");
+  const b = await crypto.subtle.sign("HMAC", K.fichiers, TE.encode("neruda|edt|v1"));
+  return crypto.subtle.importKey("raw", b, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+export async function secretRobot() {
+  if (!K) throw new Error("code enseignant manquant");
+  return versB64(await crypto.subtle.sign("HMAC", K.fichiers, TE.encode("neruda|edt|v1")));
+}
+/* v65.20 : un fichier de l'espace enseignant (liste prive/index.enc, documents prive/<id>.enc), déchiffré avec la clé
+   de l'espace enseignant ou, pour les livres du professeur et les diaporamas, la clé « collegue » qui en est tirée
+   (HMAC-SHA256(kpr, "neruda|collegue|v1"), comme outils/chiffrer.py). */
+let KCOL = null;
+export async function fichierPrive(url, aad, cle) {
+  if (!K) throw new Error("code enseignant manquant");
+  let k = K.prive;
+  if (cle === "collegue") {
+    if (!KCOL) KCOL = await crypto.subtle.importKey("raw", await crypto.subtle.sign("HMAC", K.fichiers, TE.encode("neruda|collegue|v1")), "AES-GCM", false, ["decrypt"]);
+    k = KCOL;
+  }
+  const r = await fetch(url, { cache: "no-cache" });
+  if (!r.ok) throw new Error("absent");
+  const u = new Uint8Array(await r.arrayBuffer());
+  if (u.length < 33 || String.fromCharCode(u[0], u[1], u[2], u[3]) !== "NRD1") throw new Error("format");
+  return crypto.subtle.decrypt({ name: "AES-GCM", iv: u.slice(4, 16), additionalData: TE.encode(aad) }, k, u.slice(16));
 }
 /* v65 : les classes de chaque filière ; les comptes de la base (fiches eleves/{uid} : prénom et initiale, classe,
    identifiant, actif) — lues par le compte professeur seulement */

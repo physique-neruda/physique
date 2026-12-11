@@ -298,3 +298,63 @@ tête de l'accueil et de « Mon espace » (`commun/bandeau-direct.js`).
 - Limites connues : une séance à la fois par classe ; l'heure de la réponse est celle du téléphone (la base ne vérifie
   que l'heure limite) ; les questions d'un bilan du site sont déjà lisibles par un élève connecté qui fouille son
   navigateur : pour une évaluation notée, préférer un questionnaire importé.
+
+## v65.20 (11 décembre 2026) : accueil réorganisé et emploi du temps Pronote
+
+`index.html` + `accueil.js` + la fin de `prof.css` (classes `ap-…`) : l'accueil de l'espace prof.
+
+- **Barre des classes** (Toutes, 1re STI2D, CRSA 1 et 2, ET 1, ET apprentis, TSMA 1 et 2) : la classe choisie filtre les
+  documents et devient la **classe active** ; en ouvrant un outil depuis l'accueil, elle est passée à son réglage de classe
+  (`prof-direct.classe`, `prof-comportement-classe`, `prof-evaluer-classe`…), l'outil s'ouvre donc dessus. Sans classe
+  choisie, la classe active est celle du cours en cours d'après l'emploi du temps.
+- **Recherche** (en-tête) : outils, les quelque 620 documents de l'espace enseignant (« ch5 crsa », « ccf tsma », « diaporama »…),
+  élèves (ouvre le tableau de bord sur leur classe). Tout se fait sur l'appareil, après déchiffrement.
+- **Aujourd'hui** : les cours du jour (heure de Paris, salle, annulé, reporté, classe absente, salle changée, cours
+  déplacé), le cours en cours encadré, les jours de stage, vacances et conseils de classe ; chaque cours ouvre le cahier de
+  textes sur sa séance et sa date ; « pointée » / « à pointer » d'après le pointage du cahier SUR CET APPAREIL ; la liste
+  des séances de la semaine pas encore pointées. Raccourcis de la classe active : Pointer la séance, Questions en direct,
+  Comportement, Documents de la classe.
+- **Rubriques repliables avec logos** (dessins au trait) : En classe (orange), Suivi des élèves (bleu), Documents (vert
+  d'eau : les huit dossiers de l'espace enseignant, avec le nombre de documents, ouverts ici même). L'étoile d'un outil
+  l'épingle ; les derniers outils et documents ouverts suivent. Préférences de cet appareil seulement.
+- **Documents** : `prive/index.enc` et `prive/<id>.enc` déchiffrés avec la clé de l'espace enseignant (ou la clé
+  « collegue » qui en est tirée pour les livres du professeur et les diaporamas) : `socle.js`, `fichierPrive()`.
+
+### Emploi du temps : comment il arrive
+
+Pronote publie l'emploi du temps en iCal, mais **refuse qu'une page du site le lise** (protection CORS des navigateurs,
+vérifiée le 11/12 sur les deux lycées). D'où deux chemins, qui donnent le même fichier chiffré (`../commun/edt.js`) :
+
+1. **Le robot GitHub** (`.github/workflows/edt.yml`, `outils/edt_robot.mjs`) : 4 passages par jour (4 h, 5 h, 10 h,
+   11 h UTC, soit vers 6 h et 12 h à Paris été comme hiver ; GitHub les lance parfois avec un quart d'heure de retard),
+   plus « Run workflow » à la main. Il lit les deux liens Pronote dans `edt/sources.enc` (chiffrés), analyse les cours et
+   pousse `edt.enc` (chiffré) dans la branche **`edt`** du dépôt, à part du site (rien à tirer avant vos Push). La page le
+   lit sur `raw.githubusercontent.com`. Une source en panne garde sa lecture précédente. Le journal public n'écrit que des
+   nombres (« neruda : 603 évènements lus »).
+2. **Import en secours** (accueil › Emploi du temps : réglages › « Importer des fichiers .ics… ») : le fichier téléchargé
+   depuis Pronote est analysé ici et gardé chiffré sur cet appareil (`localStorage` « neruda.edt.local ») ; pour chaque
+   lycée, la lecture la plus récente (robot ou import) l'emporte.
+
+Clé : `Kedt = HMAC-SHA256(clé de l'espace enseignant, "neruda|edt|v1")` (AES-GCM). Le robot n'a QUE cette clé (secret
+`EDT_CLE`), qui ne sert qu'à l'emploi du temps. Les liens Pronote ne sont nulle part en clair dans le dépôt.
+
+**Réglage unique (une fois)** : accueil de l'espace prof › « Emploi du temps : réglages » › « Afficher la clé du robot » ›
+Copier ; puis sur github.com, dépôt `physique` › Settings › Secrets and variables › Actions › New repository secret :
+Name `EDT_CLE`, Secret = la clé copiée › Add secret. Enfin onglet Actions › « Emploi du temps (Pronote) » › Run workflow
+(si GitHub demande d'activer les workflows, accepter). Au bout d'une minute, la coche verte : l'accueil affiche les cours.
+
+- **Changer un lien Pronote** (Pronote régénère le lien si on le réinitialise) : `edt/sources.enc` se refabrique depuis
+  l'atelier (`{"neruda": "<lien>", "rostand": "<lien>"}` chiffré avec Kedt, données additionnelles `edt/sources`).
+- GitHub suspend les tâches planifiées d'un dépôt sans aucun commit pendant 60 jours (il prévient par courriel) : un
+  Push du site, ou « Enable workflow » dans l'onglet Actions, les relance.
+- Correspondance Pronote → séances du cahier : `seanceDe()` dans `commun/edt.js` (1STI2D1 / P1 / P2, STS1CRSA, STS2CRSA,
+  STS1ET, [STS1ETP1], STS1ETA : physique → TP, ANAL.DIAGN.MAINTEN. → ADM, TSMA 1 et 2). [STS1ETP2] n'est rattaché à
+  aucune séance. Tests : `node --test entrainement/tests/edt.test.mjs`.
+
+### Cahier de textes v2.3 (`../animations/cahier-de-textes.html.enc`)
+
+- Sous l'en-tête, les **cours du jour choisi** (emploi du temps) : un toucher choisit la séance ; annulés barrés.
+- Ouvert sans précision, il se place sur la **séance en cours** (de 15 min avant à 20 min après le cours) ; les liens de
+  l'accueil passent la séance et la date dans l'adresse (`?seance=CRSA2&date=2026-12-11`).
+- Travail à faire : bouton **« Prochain cours (mar. 15/12) »** pour l'échéance, et « Donné le › Ce jour » la propose seul.
+- Sans code enseignant sur l'appareil, ou ouvert comme fichier : rien ne change par rapport à la v2.2.
