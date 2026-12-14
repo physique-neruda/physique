@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#EDF1F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F1419" media="(prefers-color-scheme: dark)">
+<title>Mot mystère · entraînement</title>
+<!--
+  Mot mystère, VERSION SOLO (v2, 14/12/2026) : pour les élèves, en dehors du cours (lien depuis « Mon espace »).
+    quisuisje  « Qui suis-je ? » : les indices arrivent un par un, l'élève tape le mot ; moins d'indices = plus de points
+    deux       « À deux » : un seul téléphone, celui qui le tient voit le mot, le fait deviner et touche Trouvé / Passer
+               (option : téléphone sur le front, l'inclinaison valide ou passe)
+  C'est aussi la page qu'ouvre le QR code de la version classe (formule « téléphone de l'animateur »).
+  Lien direct : mot-mystere-solo.html?classe=bts-crsa&ch=ch05&mode=quisuisje
+  Meilleurs scores : dans ce navigateur (localStorage, neruda.motmystere.records), pas encore dans le compte.
+-->
+<link rel="stylesheet" href="../commun/theme.css?v=64">
+<link rel="stylesheet" href="mot-mystere.css?v=2">
+</head>
+<body data-page="solo">
+
+<main id="choix" class="choix">
+  <p class="note"><a href="../index.html">Accueil du site</a></p>
+  <h1>Mot mystère</h1>
+  <p class="sous">Révise le vocabulaire du cours en jouant, seul ou à deux.</p>
+
+  <section class="bloc">
+    <h2>1. Comment jouer ?</h2>
+    <div class="formules">
+      <label><input type="radio" name="formule" value="quisuisje" checked><span><b>Qui suis-je ?</b>
+        <small>Seul. Les indices arrivent un par un : trouve le mot du cours avec le moins d'indices possible.</small></span></label>
+      <label><input type="radio" name="formule" value="deux"><span><b>À deux</b>
+        <small>Un téléphone pour deux : tu vois le mot et tu le fais deviner sans dire les mots interdits. Puis on échange.</small></span></label>
+    </div>
+  </section>
+
+  <section class="bloc">
+    <h2>2. Les mots</h2>
+    <div class="onglets" id="classes" role="group" aria-label="Classe"></div>
+    <div id="zoneChapitres"><p class="vide">Choisis ta classe.</p></div>
+    <div id="zonePerso" hidden>
+      <p class="note">Un mot par ligne : <code>mot | interdit, interdit | rappel</code>. La liste reste dans ce navigateur.</p>
+      <textarea id="perso" spellcheck="false"></textarea>
+    </div>
+  </section>
+
+  <section class="bloc">
+    <h2>3. Les réglages</h2>
+    <div class="reglages">
+      <label data-pour="quisuisje">Nombre de mots
+        <select id="nbMots">
+          <option value="5">5</option><option value="10" selected>10</option><option value="15">15</option><option value="0">Tous</option>
+        </select>
+      </label>
+      <label data-pour="deux">Durée d'une manche
+        <select id="duree">
+          <option value="30">30 s</option><option value="60" selected>1 min</option><option value="90">1 min 30</option>
+          <option value="120">2 min</option><option value="0">Sans limite</option>
+        </select>
+      </label>
+      <label class="case" data-pour="deux"><input type="checkbox" id="interdits" checked> Afficher les mots interdits</label>
+      <label class="case" data-pour="deux"><input type="checkbox" id="front"> Téléphone sur le front (pencher la tête)</label>
+      <label class="case"><input type="checkbox" id="son" checked> Sons</label>
+    </div>
+    <div class="actions">
+      <button class="bouton" id="jouer">Jouer</button>
+      <button class="bouton second" id="btnRegles">Les règles</button>
+    </div>
+    <p class="note" id="msgChoix"></p>
+    <p class="records" id="records"></p>
+  </section>
+</main>
+
+<div id="jeu" hidden>
+  <div class="barre">
+    <span class="equipe" id="equipeNom"></span>
+    <span class="scores" id="scores"></span>
+    <span class="chrono" id="chrono"></span>
+  </div>
+  <div class="carte" id="carte"></div>
+  <div class="commandes" id="commandes"></div>
+  <div class="zone g" id="zoneG" hidden></div>
+  <div class="zone d" id="zoneD" hidden></div>
+</div>
+
+<div id="regles" hidden></div>
+<main id="bilan" hidden></main>
+
+<script src="mot-mystere.js?v=2"></script>
+</body>
+</html>

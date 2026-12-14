@@ -1,0 +1,113 @@
+/* jeux/mot-mystere.css — présentation commune des deux pages du jeu « Mot mystère » (v2, 14/12/2026).
+   S'appuie sur les couleurs de commun/theme.css, avec des valeurs de secours si elle manque. */
+:root{--mm-papier:var(--papier,#EDF1F4);--mm-surface:var(--surface,#fff);--mm-encre:var(--encre,#15253A);--mm-ardoise:var(--ardoise,#55667A);
+  --mm-trait:var(--trait,#D5DDE5);--mm-trait-fort:var(--trait-fort,#9EADBB);--mm-signal:var(--signal,#185FAE);--mm-vert:var(--vert,#0B7A62);
+  --mm-orange:var(--orange,#B05A0C);--mm-alerte:var(--alerte,#B3261E);--mm-vert-doux:var(--vert-doux,#DFF1EB);--mm-orange-doux:var(--orange-doux,#F7E8D8);
+  --mm-signal-doux:var(--signal-doux,#E3ECF7)}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--mm-papier);color:var(--mm-encre);
+  font-family:var(--police,"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif)}
+[hidden]{display:none!important}
+button{font:inherit;cursor:pointer}
+.bouton{font-weight:700;border:1px solid transparent;border-radius:12px;padding:12px 18px;min-height:50px;background:var(--mm-signal);color:#fff;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.bouton.second{background:var(--mm-surface);color:var(--mm-encre);border-color:var(--mm-trait-fort)}
+.bouton.vert{background:var(--mm-vert)} .bouton.orange{background:var(--mm-orange)} .bouton.rouge{background:var(--mm-alerte)}
+.bouton[aria-pressed="true"]{outline:4px solid var(--mm-vert);outline-offset:2px}
+.bouton:disabled{opacity:.45;cursor:default}
+.bouton kbd{font:inherit;font-size:.75em;font-weight:500;opacity:.85;border:1px solid currentColor;border-radius:5px;padding:0 5px}
+
+/* ---------- écran de choix ---------- */
+.choix{max-width:780px;margin:0 auto;padding:18px 16px 50px}
+.choix h1{font-size:1.7rem;margin:4px 0 2px;letter-spacing:-.02em}
+.choix .sous{color:var(--mm-ardoise);margin:0 0 18px}
+.bloc{background:var(--mm-surface);border:1px solid var(--mm-trait);border-radius:16px;padding:16px;margin:12px 0}
+.bloc h2{font-size:1.05rem;margin:0 0 10px}
+.onglets{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.onglets button{border:1px solid var(--mm-trait-fort);background:var(--mm-surface);color:var(--mm-encre);border-radius:999px;padding:7px 14px}
+.onglets button[aria-pressed="true"]{background:var(--mm-signal);border-color:var(--mm-signal);color:#fff}
+.formules{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-bottom:12px}
+.formules label{display:flex;gap:8px;align-items:flex-start;padding:10px;border:1px solid var(--mm-trait-fort);border-radius:12px;cursor:pointer}
+.formules label:has(input:checked){border-color:var(--mm-signal);background:var(--mm-signal-doux)}
+.formules small{display:block;color:var(--mm-ardoise);font-size:.84rem;margin-top:2px}
+.chapitres{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px}
+.chapitres label{display:flex;gap:8px;align-items:flex-start;padding:7px 9px;border:1px solid var(--mm-trait);border-radius:10px}
+.chapitres label small{color:var(--mm-ardoise)}
+.vide{color:var(--mm-ardoise);font-style:italic}
+textarea{width:100%;min-height:9rem;font:inherit;font-size:.95rem;border:1px solid var(--mm-trait-fort);border-radius:10px;padding:10px;
+  background:var(--mm-surface);color:var(--mm-encre)}
+.reglages{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.reglages label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:.92rem}
+.reglages select{font:inherit;padding:8px;border-radius:8px;border:1px solid var(--mm-trait-fort);background:var(--mm-surface);color:var(--mm-encre)}
+.reglages .case{flex-direction:row;align-items:center;gap:8px;font-weight:500}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;justify-content:center}
+.choix .actions{justify-content:flex-start}
+.note{font-size:.88rem;color:var(--mm-ardoise)}
+.records{font-size:.9rem;color:var(--mm-ardoise)}
+
+/* ---------- jeu (plein écran) ---------- */
+#jeu{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--mm-papier);transition:background .15s;overflow:auto}
+#jeu.flash-ok{background:var(--mm-vert-doux)} #jeu.flash-passe{background:var(--mm-orange-doux)}
+.barre{display:flex;align-items:center;gap:14px;padding:10px 18px;font-size:clamp(1rem,2.2vw,1.6rem);font-weight:700;flex-wrap:wrap}
+.barre .equipe{flex:1}
+.barre .scores{display:flex;gap:14px;font-weight:600;color:var(--mm-ardoise);flex-wrap:wrap}
+.barre .scores .actif{color:var(--mm-encre);text-decoration:underline}
+.chrono{font-variant-numeric:tabular-nums;min-width:4ch;text-align:right}
+.chrono.urgent{color:var(--mm-alerte)}
+.carte{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:10px 4vw;gap:3vh}
+.carte .mot{font-size:clamp(2.4rem,9vw,8rem);font-weight:700;letter-spacing:-.02em;line-height:1.05}
+.carte .interdits{display:flex;flex-wrap:wrap;gap:10px 14px;justify-content:center;max-width:1100px}
+.carte .interdits span{font-size:clamp(1.1rem,3vw,2.4rem);color:var(--mm-alerte);border:2px solid currentColor;border-radius:12px;padding:2px 14px;
+  text-decoration:line-through;text-decoration-thickness:2px}
+.carte .regle{font-size:clamp(.85rem,1.6vw,1.2rem);color:var(--mm-ardoise)}
+.carte .attente{font-size:clamp(1.4rem,4vw,3rem);font-weight:700}
+.carte .bandeau{font-size:clamp(1.2rem,3vw,2.2rem);font-weight:700;color:var(--mm-vert)}
+.commandes{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;padding:12px 18px 18px}
+.commandes .bouton{font-size:clamp(1rem,1.8vw,1.4rem);min-width:9rem}
+
+/* indices (version inversée, Qui suis-je ?) */
+.indices{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;max-width:1000px;width:100%}
+.indices li{background:var(--mm-surface);border:1px solid var(--mm-trait);border-radius:14px;padding:12px 18px;font-size:clamp(1.1rem,2.8vw,2.2rem);
+  text-align:left}
+.indices li:last-child{animation:apparait .3s ease}
+.indices li small{display:block;font-size:.55em;color:var(--mm-ardoise);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.valeur{font-size:clamp(1rem,2vw,1.5rem);color:var(--mm-ardoise);font-weight:600}
+.reponse{font-size:clamp(2rem,7vw,6rem);font-weight:700;color:var(--mm-vert)}
+@keyframes apparait{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.saisie{display:flex;gap:8px;width:100%;max-width:560px}
+.saisie input{flex:1;font:inherit;font-size:1.2rem;padding:12px;border-radius:12px;border:2px solid var(--mm-trait-fort);background:var(--mm-surface);color:var(--mm-encre)}
+.saisie input.faux{border-color:var(--mm-alerte);animation:secoue .3s}
+@keyframes secoue{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.message{min-height:1.5em;font-weight:600}
+.message.faux{color:var(--mm-alerte)} .message.ok{color:var(--mm-vert)}
+
+/* téléphone (animateur, à deux, sur le front) */
+#jeu.tel .barre{padding:6px 12px;font-size:1.2rem}
+#jeu.tel .carte .mot{font-size:clamp(2.2rem,14vmin,7rem)}
+#jeu.tel .carte .interdits span{font-size:clamp(1rem,5.5vmin,2.2rem)}
+#jeu.tel .commandes .bouton{flex:1;min-height:72px;font-size:1.3rem}
+#jeu.front .commandes{display:none}
+#jeu .zone{position:absolute;top:0;bottom:0;width:50%}
+#jeu .zone.g{left:0} #jeu .zone.d{right:0}
+.aide-tel{font-size:clamp(1rem,4vmin,1.6rem);color:var(--mm-ardoise);max-width:34rem}
+.aide-tel b{color:var(--mm-encre)}
+
+/* écran des règles (projeté) */
+#regles{position:fixed;inset:0;background:var(--mm-papier);overflow:auto;z-index:5;padding:3vh 5vw}
+#regles h1{font-size:clamp(1.6rem,4vw,3.2rem);margin:0 0 2vh}
+#regles ol{font-size:clamp(1.05rem,2.3vw,1.9rem);line-height:1.35;padding-left:1.4em;margin:0}
+#regles li{margin:0 0 1.2vh}
+#regles .objectif{font-size:clamp(1.1rem,2.6vw,2.1rem);font-weight:700;color:var(--mm-signal);margin:0 0 2vh}
+#regles b.non{color:var(--mm-alerte)} #regles b.oui{color:var(--mm-vert)}
+#qrGrand{display:flex;gap:4vw;align-items:center;flex-wrap:wrap;justify-content:center}
+#qrGrand canvas{background:#fff;padding:10px;border-radius:12px;width:min(42vh,80vw);height:auto;image-rendering:pixelated}
+
+/* ---------- bilan ---------- */
+#bilan{max-width:860px;margin:0 auto;padding:18px 16px 50px}
+#bilan h1{font-size:1.6rem;margin:6px 0}
+#bilan .score{font-size:1.2rem;font-weight:700}
+.listebilan{list-style:none;padding:0;margin:8px 0}
+.listebilan li{padding:8px 10px;border-bottom:1px solid var(--mm-trait)}
+.listebilan li b{display:inline-block;min-width:12rem}
+.listebilan li.ok b{color:var(--mm-vert)} .listebilan li.passe b{color:var(--mm-orange)} .listebilan li.tabou b{color:var(--mm-alerte)}
+.listebilan li span{color:var(--mm-ardoise)}

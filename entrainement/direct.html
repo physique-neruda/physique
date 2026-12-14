@@ -69,6 +69,8 @@ body.direct{margin:0;background:var(--papier);color:var(--encre);font-family:var
 .d-bilan td{padding:6px 4px;border-bottom:1px solid var(--trait);vertical-align:top}
 .d-bilan td.r{white-space:nowrap;font-weight:700;text-align:right}
 .d-pied{text-align:center;color:var(--ardoise);font-size:.85rem;padding:10px 0 24px}
+.d-equipe{margin:0 0 10px;padding:10px 14px;border-radius:12px;border-left:6px solid var(--c,#2f7fc1);background:color-mix(in srgb,var(--c,#2f7fc1) 14%,transparent);font-size:15px}
+.d-equipe b{color:var(--c,inherit)}
 </style>
 </head>
 <body class="direct">
@@ -89,7 +91,7 @@ body.direct{margin:0;background:var(--papier);color:var(--encre);font-family:var
 <script type="module">
   import("./compte.js?v=65").catch(function (e) { console.warn("Compte indisponible :", e && e.message); });
 </script>
-<script type="module" src="direct.js?v=65.19"></script>
+<script type="module" src="direct.js?v=65.22"></script>
 <script>/* bouton-retour v1 */(function(a){if(!a)return;a.addEventListener('click',function(e){try{var r=document.referrer;if(r&&new URL(r).origin===location.origin&&!/\/animations\//.test(new URL(r).pathname)&&history.length>1){e.preventDefault();history.back();}}catch(x){}});})(document.querySelector('a.retour,#retourSite'));</script>
 </body>
 </html>

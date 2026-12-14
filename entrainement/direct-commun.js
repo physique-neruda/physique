@@ -301,5 +301,25 @@ export function seancePropre(d) {
     melange: d.melange !== false, nb: Number.isInteger(d.nb) ? d.nb : 0
   };
   s.questions = (Array.isArray(d.questions) ? d.questions : []).map(normaliser).map(q => q || { t: "libre", q: "(question illisible)" });
+  s.course = s.mode === "rythme" ? coursePropre(d.course) : null;
   return s;
+}
+
+/* mode course (façon « Space Race ») : n = 0 chacun pour soi, 2 à 6 équipes ; eq = {uid: n° d'équipe} fixé au lancement */
+export const EQUIPES = [
+  { nom: "Rouge", c: "#e5484d" }, { nom: "Bleue", c: "#3b82f6" }, { nom: "Verte", c: "#22a55b" },
+  { nom: "Orange", c: "#f08c00" }, { nom: "Violette", c: "#9b5de5" }, { nom: "Jaune", c: "#e2b200" }
+];
+export function coursePropre(d) {
+  if (!d || typeof d !== "object") return null;
+  const n = Number.isInteger(d.n) && d.n >= 0 && d.n <= EQUIPES.length && d.n !== 1 ? d.n : 0, eq = {};
+  if (n && d.eq && typeof d.eq === "object") for (const [k, v] of Object.entries(d.eq)) if (Number.isInteger(v) && v >= 0 && v < n) eq[k] = v;
+  return { n, eq };
+}
+/* l'équipe d'un élève : celle du lancement, sinon (élève arrivé après) une équipe tirée de son uid, la même partout */
+export function equipeDe(course, uid) {
+  if (!course || !course.n) return -1;
+  if (Object.prototype.hasOwnProperty.call(course.eq, uid)) return course.eq[uid];
+  let x = 2166136261; for (const ch of String(uid)) { x ^= ch.charCodeAt(0); x = Math.imul(x, 16777619) >>> 0; }
+  return x % course.n;
 }

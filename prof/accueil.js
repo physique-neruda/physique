@@ -1,4 +1,5 @@
-/* accueil.js — page d'entrée de l'espace prof (v62 ; v65.20, 11 décembre 2026 : accueil réorganisé).
+/* accueil.js — page d'entrée de l'espace prof (v62 ; v65.20, 11 décembre 2026 : accueil réorganisé ;
+   v65.23, 14 décembre 2026 : outil « Mot mystère », le jeu projeté de ../jeux/).
    - barre des classes (une classe choisie filtre les documents et devient la « classe active » des outils :
      elle est passée à leur réglage de classe avant de les ouvrir) ;
    - recherche dans les outils, les documents de l'espace enseignant et les élèves ;
@@ -24,6 +25,7 @@ const I = {
   fiches: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 14l2 2 4-4"/>',
   partages: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/>',
   codes: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14.5 8.5l2 2"/>',
+  jeu: '<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10.5v4M5 12.5h4"/><path d="M15.5 11.5v.1M18 13.5v.1"/>',
   aides: '<path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v5"/>',
   livres: '<path d="M3 4h4v16H3zM9 4h4v16H9zM14.5 5.2l3.6-1 3.4 15.4-3.6 1z"/>',
   diaporamas: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M12 16v4M8 20h8M10 8l4 2-4 2z"/>',
@@ -46,6 +48,7 @@ const svg = (n, cls) => '<svg viewBox="0 0 24 24" aria-hidden="true"' + (cls ? '
 const OUTILS = [
   { id: "seance", rub: "classe", t: "Activités guidées", d: "Visas d'un geste, suivi par poste et par élève", href: "seance.html", ico: "guidee", reg: "guidee-classe" },
   { id: "direct", rub: "classe", t: "Questions en direct", d: "Questionnaires façon Socrative, écran sans nom", href: "direct.html", ico: "direct", reg: "direct.classe" },
+  { id: "motmystere", rub: "classe", t: "Mot mystère", d: "Jeu des mots du cours à projeter (équipes, version inversée)", href: "../jeux/mot-mystere.html", ico: "jeu" },
   { id: "comportement", rub: "classe", t: "Comportement", d: "Écarts, points positifs, punitions", href: "comportement.html", ico: "comportement", reg: "comportement-classe" },
   { id: "cahier", rub: "classe", t: "Cahier de textes", d: "Séances de l'emploi du temps, texte pour Pronote", href: "../animations/cahier-de-textes.html", ico: "cahier" },
   { id: "tableau", rub: "suivi", t: "Tableau de bord", d: "Activité sur le site, par classe et par élève", href: "tableau.html", ico: "tableau", reg: "tableau-classe" },

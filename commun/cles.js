@@ -23,6 +23,8 @@
    La clé de l'espace enseignant (« prive ») ne va JAMAIS sur l'appareil (localStorage) : elle ne
    vit que dans l'onglet, même avec « Rester connecté ».
      dechiffrer(url, aad, nom) / texte(url, aad, nom)
+     ouvrir(octets, aad, nom) / chiffrer(octets, aad, nom)  v65.21 : même format NRD1, sans fichier (activités guidées
+                          importées dans la base) ; chiffrer n'accepte qu'une clé de filière
      deriverPrive(texte)  v64.2 : HMAC-SHA256(clé de l'espace enseignant, texte) pour les seuls textes
                           « neruda|corriges|cle|… » et « neruda|codes-corriges|… » (clés des corrigés à
                           débloquer, commun/corriges.js) ; la clé elle-même ne sort pas d'ici
@@ -196,10 +198,36 @@
       return fetch(url, { cache: "no-cache" }).then(function (r) {
         if (!r.ok) throw new Error("absent");
         return r.arrayBuffer();
-      }).then(function (buf) {
-        var u = new Uint8Array(buf);
-        if (String.fromCharCode(u[0], u[1], u[2], u[3]) !== "NRD1") throw new Error("format");
-        return crypto.subtle.decrypt({ name: "AES-GCM", iv: u.slice(4, 16), additionalData: TE.encode(aad) }, k, u.slice(16));
+      }).then(function (buf) { return ouvrirNrd1(k, buf, aad); });
+    });
+  }
+  function ouvrirNrd1(k, buf, aad) {
+    var u = new Uint8Array(buf);
+    if (u.length < 17 || String.fromCharCode(u[0], u[1], u[2], u[3]) !== "NRD1") throw new Error("format");
+    return crypto.subtle.decrypt({ name: "AES-GCM", iv: u.slice(4, 16), additionalData: TE.encode(aad) }, k, u.slice(16));
+  }
+  /* v65.21 : les activités guidées importées par le professeur (base, collection guidees) ont le même format que les
+     fichiers .enc (NRD1 + iv 12 + AES-GCM, AAD = chemin) ; ouvrir() les lit, chiffrer() les fabrique (clé d'une
+     FILIÈRE seulement : ni la commune, ni la clé privée, ni celle du collègue) */
+  function ouvrir(octets, aad, nom) {
+    return (attente || charger()).then(function () {
+      var k = cache[nom];
+      if (!k) { var e = new Error("cle"); e.cle = nom; throw e; }
+      return ouvrirNrd1(k, octets, aad);
+    });
+  }
+  function chiffrer(octets, aad, nom) {
+    if (["1sti2d", "bts-crsa", "bts-et", "bts-tsma"].indexOf(nom) < 0) return Promise.reject(new Error("refuse"));
+    return (attente || charger()).then(function () {
+      var b = brutes[nom];
+      if (!b || !cache[nom] || !capable()) { var e = new Error("cle"); e.cle = nom; throw e; }
+      var iv = crypto.getRandomValues(new Uint8Array(12));
+      return crypto.subtle.importKey("raw", deB64(b.k), "AES-GCM", false, ["encrypt"]).then(function (kc) {
+        return crypto.subtle.encrypt({ name: "AES-GCM", iv: iv, additionalData: TE.encode(aad) }, kc, octets);
+      }).then(function (c) {
+        var u = new Uint8Array(16 + c.byteLength);
+        u.set([78, 82, 68, 49], 0); u.set(iv, 4); u.set(new Uint8Array(c), 16);
+        return u;
       });
     });
   }
@@ -230,6 +258,8 @@
     oublier: oublier,
     dechiffrer: dechiffrer,
     texte: function (url, aad, nom) { return dechiffrer(url, aad, nom).then(function (b) { return TD.decode(b); }); },
+    ouvrir: ouvrir,
+    chiffrer: chiffrer,
     deriverPrive: deriverPrive,
     surChangement: function (f) { if (typeof f === "function") ecouteurs.push(f); }
   };

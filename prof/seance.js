@@ -16,6 +16,8 @@
      seances/{…}/eleves/{uid}               avancement de chaque élève (écrit par lui), lu ici
      seances/{…}/visas/{uid}                visas, refus, déblocages, poste imposé (écrits ici), lus par l'élève
      grilles/{épreuve}/saisies/{opaque}     critères cochés au visa : les saisies CHIFFRÉES d'Évaluer (même format)
+   v65.21 : Réglages › « Importer une activité (.json ou .js) » range une activité dans la base (guidees/, règles v10,
+   commun/guidee-base.js, prof/guidees-import.js), chiffrée avec la clé de sa filière : elle rejoint la liste sans Push.
    Le contenu (étapes, visas) vient du fichier de l'activité, activites/<filière>.<activité>.js, chiffré avec la
    clé de la filière. Ce que l'élève ne doit pas voir (listes du professeur, schémas corrigés, critères et motifs
    des visas) vient de l'espace enseignant : donnees/visas_guidees.json. Rien de l'énoncé n'est en clair ici.
@@ -23,10 +25,13 @@
 import {
   db, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot, writeBatch, getDocs, updateDoc, deleteField, FieldPath,
   garde, eleves, comptes, photo, esc, auj, reglage, idOpaque, chiffrerDoc, dechiffrerDoc, lireDonnees,
-  toast, ouvrirFeuille, fermerFeuille, confirmer, copier, afficherSynchro, CLASSES_DE
+  toast, ouvrirFeuille, fermerFeuille, confirmer, copier, afficherSynchro, CLASSES_DE, telecharger
 } from "./socle.js?v=65";
+import { listerGuidees, lireGuidee, ecrireGuidee, effacerGuidee } from "../commun/guidee-base.js?v=1";
+import { preparer, versFichier, qrSvg, FILIERES } from "./guidees-import.js?v=1";
 
-const ACTIVITES = [
+/* activités publiées en fichiers (activites/*.js.enc) ; v65.21 : s'y ajoutent celles importées dans la base (IMPORTEES) */
+const ACTIVITES_FICHIERS = [
   { id: "regime-sinusoidal", titre: "TP 3 — Régime sinusoïdal", court: "TP 3", fichier: "bts-et.regime-sinusoidal", filiere: "bts-et",
     qr: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQ4AAAEOAQAAAABQysQIAAAC4ElEQVR4Xu1aQWrcQBCssQQ+jsAP2KdIX8vPZp+SBxiko2FEh6qeUUwI2T0owg0ejJBtIam3uqurazYZHqz95dEVwPclf19nfS5bSimNW0rTfZ8w4g7wOAL8R1pOe9DDdU5EsHU2s2FFzYZcajauda6YBz8550GX3WUEkDALlwTg9T0ZsN9W/rJNw3vYInGAQGgYJO629iy57NM950HMOmAeeNR5LoOSEJnHIV7W9TqyompiTamUFFfIOoJn17ASpj9+lHbhmAGiNoICON2x5ZoZQLwI2TnpfdldmHVVYHiy8ahqqr3E4kVk1l4+F5DG55qt5oJspL4cECMnAZGb8o1xVcBpYYiYdQpHL194IopjgKQLEKbLKuCcB4nrhM5gyjTVkQshSBFFjMi5zmGqpLii9iT2i4tRZso5WI0QhFpAparCYflQM3TqlnigGlcenpPeF95lS/utpGket8UJwX6mjwn7TUSxhtPefGcXdQ6WKKJN6ibqi4aR3rl3IoqH1l4bLYTU3pLcEkKk65rJcoeQiNphFZT3I3EdOaHNSjHnIwLBQY9yyOX3oetCYqTyd5mq9sqgXNcpAwMyg/KtjUJ9Muqkx+EiGte9IP/AtsidW0gO28I6AjvsPmlwurA3PlxPvIu7JT3N6NEVZeBvRyUaRmqjsoPkAjGcg/TiThNePsq07i1welXDDam9mXVwWpNx1wYlBRWT66h85JkUuVuiBUXXsHuiGr/SJa5UZWq5/lkFjUaJqrEiYkRqqQzEPVV5klQLso5DRuSmlk957jDI8W6TRTyMfCnZfDA/lKr+GDCibmRpM6IN4y4biFRMXffZaiDvucMgIRTTC/Ii0rYLQ5DV0LfDAmbd0UnmNAG5vGqy0LmmpKBKVQLV+c2nct/gc10Ujeu46WrcVkbd8PHG8tnf1jouFWVYpzHezvKxx+delrxidVidSA59JYnzxLtwr//f6/tbNP/5KzIP1y+0WLNg0VP+zgAAAABJRU5ErkJggg==" },
   { id: "adm-s01-four", titre: "ADM série 01 — Four industriel", court: "Four", fichier: "bts-et.adm-s01-four", filiere: "bts-et", serie: "adm-s01",
@@ -38,6 +43,8 @@ const ACTIVITES = [
   { id: "adm-s01-compensation", titre: "ADM série 01 — Compensation", court: "Compensation", fichier: "bts-et.adm-s01-compensation", filiere: "bts-et", serie: "adm-s01",
     qr: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQ4AAAEOAQAAAABQysQIAAAC2klEQVR4Xu1aUYrrMAwcN4F8OjfoUZKblT3Su4F7lN7A+Vxw0DIjp7yPXfYnBATrLweKU1Wj0WjcZPhl7bffPgH8feT7dc7vAqs8fqhouQDLUIFs3Jhnb2nnvOiyU2B1MbPBilXukctgpjAZlNWQEfmXb0wNhsrHlstQma8hXkQHGLZ13BJy+bx/NI+LINS6DC/nvEhIU/kQYIAxWSoos7g5MmM69vvHYGVP60SwYU8rsrV4OboBz5QSsEyvx7g9pgpsD2e/PaU0B0Sdr0q8ie64geDnKyR7O7+JBpwWrLcnFdc5BXvZKUyKmtGiZmTOcozLMxUxItGCNANR5xtkxWjW4mkGgsGstFymVxpzATcrtnWfMeJJUXQZXs55kasgKgQhjXgjaediVqIygys6pemNPU+ciCIcM9yAJd3LCAwvtqERz32mDh8lvEOijuUvxhPwuLIpQeTwmP2I5UNdJ0XnM8Uh8CjIA/ajhcXCCULJ0ljRMicmoS5cHR2yR+R2BILjkV0pYI46aYu6pX9cCxn7bECuE8z+sxc69sTnnrWYOSK5uavgqXHtLboLiDp1WPo/WXUkHe66rg+254iTy04hV7u1pRmc1SR3i2rBJUS8iNRh6SrIWOittmvvmMygsajXkYy7XkcOv3i6TgrB3TlyQtc/qiOJ8JARSWCr9dBQ1SMFah8uQnKdJnGKOjp13azzESOoc6IcuYRj4Yju1I9kFEfMkWiBPOBWA+2FA35BnRORtgYKjhXHhO4GV9D5SN6CT0Y+8pEofBeS67qn6jYdXRRpb9aUdHjAOup3fD70aSDqOQqq6+icOBVMFVPFmMtk3PuUFPD+iJZPwoJtbiMw1z1xj/kf7yxCRnTciEmU0gCXf/L2Idl5L5sDTn9RLro5emJ7jLm0LZHPX+v5L/ppnRPR+67cZap7d8edclCf4c11mmG9H0mvqh/FQ136+xfNt+ucCjjnlC80OqU08sGuIwAAAABJRU5ErkJggg==" }
 ];
+let ACTIVITES = ACTIVITES_FICHIERS.slice(), IMPORTEES = [], IMPORTEES_ERREUR = "", versionImportees = 0;
+const F_BASE = { doc, getDoc, getDocs, collection, writeBatch };
 const SERIES = { "adm-s01": "ADM série 01" };
 const SITE = "https://physique-neruda.github.io/physique/";
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -88,6 +95,18 @@ function visaDef(V) {
 
 // ------------------------------------------------------------------ le contenu de l'activité (page élève chiffrée)
 function lireContenu(a) {
+  if (a.importee) {
+    const cle = a.fichier + "@" + a.maj;
+    if (!CACHE.has(cle)) CACHE.set(cle, (async () => {
+      const C = window.NerudaCles;
+      if (C && C.enLigne && !C.cle(a.filiere)) throw new Error("La clé de la classe n'est pas ouverte sur cet appareil : rouvrir le code enseignant.");
+      let env;
+      try { env = await lireGuidee(F_BASE, db, a.fichier, C); }
+      catch (e) { throw new Error(e.message === "absent" ? "Cette activité importée n'est plus dans la base." : "Activité importée illisible (" + (e.code || e.message) + ")."); }
+      return { CONTENU: env.resume, IMGS: env.images || {}, ENV: env };
+    })().catch(e => { CACHE.delete(cle); throw e; }));
+    return CACHE.get(cle);
+  }
   if (!CACHE.has(a.fichier)) CACHE.set(a.fichier, (async () => {
     const C = window.NerudaCles;
     let t;
@@ -362,7 +381,8 @@ function rendre() {
   if (K.CONTENU) { rendreSuivi(); rendreEtapes(); rendreReglages(); }
   else {
     const msg = K.erreur ? `<div class="panne"><b>${esc(K.a.titre)}</b><p>${esc(K.erreur)}</p></div>` : '<p class="vide">Lecture de l\'activité…</p>';
-    $("v-suivi").innerHTML = msg; $("v-etapes").innerHTML = msg; $("v-reglages").innerHTML = msg; signatureReglages = "";
+    $("v-suivi").innerHTML = msg; $("v-etapes").innerHTML = msg; $("v-reglages").innerHTML = msg + blocImportees(); signatureReglages = "";
+    brancherImportees($("v-reglages"));
   }
   // une feuille ouverte suit les données, sauf celle du visa (on y glisse un doigt) ou si l'on y saisit quelque chose
   const f = document.getElementById("feuille"), a = document.activeElement;
@@ -467,7 +487,7 @@ let signatureReglages = "";
 function rendreReglages(force) {
   const z = $("v-reglages"), a = activite(), k = K;
   const serie = a.serie ? [...CTX.values()].filter(x => x.a.serie === a.serie) : [];
-  const sig = JSON.stringify([K.SEANCE, K.seanceLue, classe, K.id, K.GRILLE ? K.GRILLE.id : "", serie.map(x => x.SEANCE ? x.SEANCE.etat : "")]);
+  const sig = JSON.stringify([K.SEANCE, K.seanceLue, classe, K.id, K.GRILLE ? K.GRILLE.id : "", serie.map(x => x.SEANCE ? x.SEANCE.etat : ""), versionImportees]);
   if (!force && sig === signatureReglages && z.innerHTML) return;           // rien n'a changé : on ne casse pas une saisie en cours
   if (!force && z.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName)) return;
   signatureReglages = sig;
@@ -496,7 +516,8 @@ function rendreReglages(force) {
     <button class="mini" type="button" id="r-copier">Copier l'adresse</button> <a class="mini" href="../activites/guidee.html?a=${esc(a.fichier)}" target="_blank" rel="noopener">Ouvrir en aperçu</a></div></div>
     <p class="aide">Le même QR code est imprimé en tête de la feuille de l'activité, avec l'adresse et le chemin sur le site pour ceux qui travaillent sur un ordinateur. Les élèves se connectent avec leur compte du site ; sans compte, l'activité marche sur leur appareil mais vous ne la voyez pas.</p>`;
   if (K.SEANCE) h += `<div class="sect">Fin d'année</div><button class="gros danger" type="button" id="r-effacer">Effacer cette séance (avancement, réponses, visas)</button>`;
-  z.innerHTML = h; brancherBandeau(z);
+  h += blocImportees();
+  z.innerHTML = h; brancherBandeau(z); brancherImportees(z);
   const rs = $("r-serie"); if (rs) rs.onclick = () => confirmer("Les séances manquantes de la série sont créées et toutes sont ouvertes pour " + (LIB[classe] || classe) + ".",
     async () => { fermerFeuille(); await ouvrirSerie(a.serie); }, { titre: "Ouvrir toute la série", libelle: "Ouvrir", danger: false });
   if (!K.SEANCE) { brancherQr(z, url); return; }
@@ -744,6 +765,126 @@ function remplirSelects() {
   if (!acts.find(a => a.id === actId)) actId = acts.length ? acts[0].id : ACTIVITES[0].id;
   $("activite").innerHTML = acts.map(a => `<option value="${esc(a.id)}"${a.id === actId ? " selected" : ""}>${esc(a.titre)}</option>`).join("");
 }
+// ------------------------------------------------------------------ v65.21 : activités importées dans la base
+const LIB_FIL = { "1sti2d": "1re STI2D", "bts-crsa": "BTS CRSA", "bts-et": "BTS ET", "bts-tsma": "BTS TSMA" };
+async function chargerImportees() {
+  try { IMPORTEES = await listerGuidees(F_BASE, db); IMPORTEES_ERREUR = ""; }
+  catch (e) {
+    IMPORTEES = [];
+    IMPORTEES_ERREUR = e && e.code === "permission-denied"
+      ? "La base refuse la liste des activités importées : les règles Firestore v10 ne sont pas encore publiées."
+      : "Activités importées illisibles (" + ((e && (e.code || e.message)) || "erreur") + ").";
+  }
+  const fichiers = new Set(ACTIVITES_FICHIERS.map(a => a.fichier)), ids = new Set(ACTIVITES_FICHIERS.map(a => a.id));
+  ACTIVITES = ACTIVITES_FICHIERS.concat(IMPORTEES.filter(x => !fichiers.has(x.fichier) && !ids.has(x.activite)).map(x => ({
+    id: x.activite, titre: x.titre || x.activite, court: x.court || x.titre || x.activite, fichier: x.fichier, filiere: x.filiere,
+    serie: x.serie || undefined, importee: true, maj: x.maj, n: x.n, taille: x.taille, source: x.source,
+    qr: qrSvg(SITE + "activites/guidee.html?a=" + x.fichier)
+  })));
+  versionImportees++;
+}
+function blocImportees() {
+  const imp = ACTIVITES.filter(a => a.importee).sort((a, b) => (b.maj || 0) - (a.maj || 0));
+  let h = `<div class="sect">Activités importées (sans Push)</div>`;
+  if (IMPORTEES_ERREUR) h += `<p class="aide ko">${esc(IMPORTEES_ERREUR)}</p>`;
+  h += imp.length ? imp.map(a => `<div class="lig"><span><b>${esc(a.titre)}</b><br><span class="d">${esc(LIB_FIL[a.filiere] || a.filiere)} · ${esc(a.fichier)} · ${
+      a.maj ? new Date(a.maj).toLocaleDateString("fr-FR") + " " + heure(a.maj) : ""} · ${Math.round((a.taille || 0) / 1024)} ko</span></span>
+      <span><button class="mini" type="button" data-imp-voir="${esc(a.fichier)}">Ouvrir</button> <button class="mini" type="button" data-imp-export="${esc(a.fichier)}">Fichier .json</button>
+      <button class="mini danger" type="button" data-imp-suppr="${esc(a.fichier)}">Supprimer</button></span></div>`).join("")
+    : `<p class="aide">Aucune pour l'instant.</p>`;
+  h += `<button class="gros sec" type="button" id="imp-fichier">Importer une activité (.json ou .js)</button>
+    <p class="aide">L'activité est chiffrée avec la clé de sa filière et rangée dans la base : les élèves l'ouvrent aussitôt par
+    <code>activites/guidee.html?a=&lt;filière&gt;.&lt;activité&gt;</code> (QR code dans ces réglages), sans Push. Réimporter un fichier
+    de même filière et même « id » remplace l'activité (avancement et visas des élèves gardés : mêmes étapes, mêmes « id »).</p>`;
+  return h;
+}
+function brancherImportees(z) {
+  const b = z.querySelector("#imp-fichier");
+  if (b) b.onclick = () => {
+    const i = document.createElement("input");
+    i.type = "file"; i.accept = ".json,.js,application/json,text/javascript";
+    i.onchange = () => { if (i.files && i.files[0]) importerFichier(i.files[0]); };
+    i.click();
+  };
+  z.querySelectorAll("[data-imp-voir]").forEach(x => x.onclick = () => aller(ACTIVITES.find(a => a.fichier === x.dataset.impVoir)));
+  z.querySelectorAll("[data-imp-export]").forEach(x => x.onclick = async () => {
+    const a = ACTIVITES.find(y => y.fichier === x.dataset.impExport); if (!a) return;
+    try { const c = await lireContenu(a); telecharger(a.fichier + ".json", versFichier(c.ENV), "application/json"); }
+    catch (e) { toast(e.message || "Lecture impossible"); }
+  });
+  z.querySelectorAll("[data-imp-suppr]").forEach(x => x.onclick = () => {
+    const a = ACTIVITES.find(y => y.fichier === x.dataset.impSuppr); if (!a) return;
+    confirmer("« " + a.titre + " » est retirée de la base : les élèves ne peuvent plus l'ouvrir. Les séances déjà créées (avancement, visas) restent, "
+      + "et se retrouvent si l'activité est réimportée avec le même « id ». Garder d'abord le fichier .json si besoin.", async () => {
+      try { await effacerGuidee(F_BASE, db, a.fichier, a.n); toast("Activité supprimée"); }
+      catch (e) { toast("Suppression refusée (" + (e.code || e.message) + ")"); return; }
+      await chargerImportees(); actualiserListe();
+    }, { titre: "Supprimer l'activité importée", libelle: "Supprimer", saisie: "SUPPRIMER" });
+  });
+}
+function aller(a) {
+  if (!a) return;
+  const cs = CLASSES_DE[a.filiere] || [];
+  if (!cs.includes(classe) && cs.length) { classe = cs[0]; if (feuilleOuverte) fermerFeuille(); }
+  actId = a.id; actualiserListe();
+}
+function actualiserListe() {
+  remplirClasses(); abonnerClasse(); remplirSelects(); choisir(actId);
+}
+async function importerFichier(fichier) {
+  if (fichier.size > 8e6) { toast("Fichier trop lourd (" + Math.round(fichier.size / 1e5) / 10 + " Mo) : alléger les images"); return; }
+  let P;
+  try { P = await preparer(fichier.name, await fichier.text()); }
+  catch (e) { ouvrirFeuille(`<h2>Import impossible</h2><p class="ko">${esc(e.message || e)}</p><button class="gros sec" type="button" id="imp-ok">Fermer</button>`); $("imp-ok").onclick = fermerFeuille; return; }
+  const env = P.env, A = env.resume || {}, c = P.controle;
+  const fil = env.filiere;
+  const nb = t => (A.etapes || []).filter(e => e.type === t).length;
+  let h = `<h2>Importer « ${esc(A.titre || A.id || fichier.name)} »</h2>
+    <p class="aide">${esc(fichier.name)} · ${(A.parties || []).length} partie(s) · ${(A.etapes || []).length} étapes (${nb("exo")} exercices, ${nb("visa")} visas, ${nb("prevision")} prévisions)
+    · ${Object.keys(env.images || {}).length} image(s)${P.fonctions.length ? " · " + P.fonctions.length + " vérification(s) programmée(s)" : ""}</p>`;
+  if (c.erreurs.length) h += `<div class="panne"><b>À corriger dans le fichier</b><ul>${c.erreurs.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+  if (c.avertissements.length) h += `<details><summary>${c.avertissements.length} remarque(s)</summary><ul class="aide">${c.avertissements.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>`;
+  h += `<label class="lab" for="imp-fil">Filière (clé de chiffrement, classes qui la voient)</label><select class="champ-texte" id="imp-fil">
+      <option value="">— choisir —</option>${FILIERES.map(f => `<option value="${f}"${f === fil ? " selected" : ""}>${esc(LIB_FIL[f])} (${esc((CLASSES_DE[f] || []).join(", "))})</option>`).join("")}</select>
+    <label class="lab" for="imp-court">Nom court (liste des visas)</label><input class="champ-texte" id="imp-court" maxlength="60" value="${esc(env.court || (IMPORTEES.find(x => x.activite === A.id) || {}).court || "")}">
+    <p class="aide" id="imp-etat"></p>
+    <button class="gros" type="button" id="imp-go"${c.erreurs.length ? " disabled" : ""}>Enregistrer dans la base</button>
+    <button class="gros sec" type="button" id="imp-non">Annuler</button>`;
+  const f = ouvrirFeuille(h);
+  const etat = () => {
+    const fi = $("imp-fil").value, nom = fi + "." + A.id, z = $("imp-etat");
+    const fixe = ACTIVITES_FICHIERS.find(a => a.fichier === nom || a.id === A.id);
+    const deja = IMPORTEES.find(a => a.fichier === nom);
+    const autre = IMPORTEES.find(a => a.activite === A.id && a.fichier !== nom);
+    let t = "", bloque = !!c.erreurs.length || !fi;
+    if (!fi) t = "Choisir la filière.";
+    else if (fixe) { t = "« " + A.id + " » est déjà une activité publiée en fichier sur le site : changer l'« id » dans le fichier."; bloque = true; }
+    else if (autre) { t = "« " + A.id + " » est déjà importée pour une autre filière (" + autre.filiere + ") : changer l'« id » ou supprimer l'autre."; bloque = true; }
+    else if (deja) t = "Remplace l'activité importée le " + new Date(deja.maj).toLocaleDateString("fr-FR") + " (séances et avancement gardés).";
+    else t = "Adresse élève : " + SITE + "activites/guidee.html?a=" + nom;
+    z.textContent = t; $("imp-go").disabled = bloque;
+  };
+  $("imp-fil").onchange = etat; etat();
+  $("imp-non").onclick = fermerFeuille;
+  $("imp-go").onclick = async () => {
+    const b = $("imp-go"); b.disabled = true; b.textContent = "Chiffrement et envoi…";
+    const e2 = Object.assign({}, env, { filiere: $("imp-fil").value, court: $("imp-court").value.trim() });
+    const deja = IMPORTEES.find(a => a.fichier === e2.filiere + "." + A.id);
+    try {
+      const r = await ecrireGuidee(F_BASE, db, e2, window.NerudaCles, deja ? deja.n : 0);
+      fermerFeuille(); toast("Activité enregistrée (" + Math.round(r.taille / 1024) + " ko, " + r.n + " morceau" + (r.n > 1 ? "x" : "") + ")");
+      await chargerImportees(); aller(ACTIVITES.find(a => a.fichier === r.fichier));
+    } catch (e) {
+      b.disabled = false; b.textContent = "Enregistrer dans la base";
+      $("imp-etat").textContent = e && e.code === "permission-denied" ? "La base refuse l'écriture : publier d'abord les règles Firestore v10." : "Échec : " + (e.code || e.message);
+    }
+  };
+}
+function remplirClasses() {
+  const classes = [...new Set(ACTIVITES.flatMap(a => CLASSES_DE[a.filiere] || []))];
+  if (!classes.includes(classe)) classe = classes[classes.length - 1] || "";
+  $("classe").innerHTML = classes.map(c => `<option value="${esc(c)}"${c === classe ? " selected" : ""}>${esc(LIB[c] || (R.classes[c] && R.classes[c].libelle) || c)}</option>`).join("");
+}
 function choisir(id) {
   actId = CTX.has(id) ? id : [...CTX.keys()][0];
   reglage("guidee-activite", actId);
@@ -756,9 +897,8 @@ garde($("verrou")).then(async () => {
   catch (e) { document.querySelector("main").innerHTML = '<div class="panne"><b>Liste des élèves illisible</b><p>Recharger la page ; si cela persiste, refermer puis rouvrir le code enseignant depuis l\'espace prof.</p></div>'; return; }
   try { COMPTES = await comptes(); } catch (e) { COMPTES = []; console.warn("comptes illisibles", e && e.code); }
   try { const p = await lireDonnees("visas_guidees.json"); if (p && p.activites) PROF = p; } catch (e) { console.warn("visas des activités guidées (espace enseignant) illisibles", e && e.message); }
-  const classes = [...new Set(ACTIVITES.flatMap(a => CLASSES_DE[a.filiere] || []))];
-  if (!classes.includes(classe)) classe = classes[classes.length - 1] || "";
-  $("classe").innerHTML = classes.map(c => `<option value="${esc(c)}"${c === classe ? " selected" : ""}>${esc(LIB[c] || (R.classes[c] && R.classes[c].libelle) || c)}</option>`).join("");
+  await chargerImportees();
+  remplirClasses();
   $("classe").onchange = () => { if (feuilleOuverte) fermerFeuille(); classe = $("classe").value; abonnerClasse(); remplirSelects(); choisir(actId); };
   $("activite").onchange = () => choisir($("activite").value);
   $("contenu").hidden = false; $("nav").hidden = false;

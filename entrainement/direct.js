@@ -13,7 +13,7 @@
                                         réponses tant qu'elles ne sont pas montrées (formatif : avec)
      direct/{classe}/reponses/{uid}     les réponses de l'élève (écrites par lui seul, séance ouverte)
    ===================================================================== */
-import * as Q from "./direct-commun.js?v=65.19";
+import * as Q from "./direct-commun.js?v=65.22";
 
 const SDK = "https://www.gstatic.com/firebasejs/10.12.2/";
 const $ = id => document.getElementById(id);
@@ -77,6 +77,11 @@ function ecouter() {
     S.chargee = true; S.erreur = "";
     if (S.seance && S.seance.sid && (!S.moi || S.moi.sid !== S.seance.sid)) { S.moi = vierge(S.seance.sid); S.brouillon = {}; S.vue = 0; S.confirmerFin = false; ecrireLocal(); }
     if (S.seance && avant && S.seance.cour !== avant.cour) S.brouillon = {};
+    if (S.seance && avant && avant.sid === S.seance.sid && avant.mode !== "rythme" && S.seance.mode === "rythme") {
+      /* le professeur laisse la classe avancer seule : on reprend à la première question sans réponse */
+      const o = ordreQuestions(), k = o.findIndex(i => !reponse(i));
+      S.vue = k < 0 ? 0 : k; S.brouillon = {}; S.confirmerFin = false;
+    }
     point(true);
     rendreSiCalme();
   }, err => {
@@ -187,6 +192,11 @@ function rendrePilote() {
 function rendreRythme() {
   const s = S.seance, ordre = ordreQuestions(), n = ordre.length;
   let h = "";
+  if (s.course) {
+    const k = Q.equipeDe(s.course, S.et.uid), e = Q.EQUIPES[k];
+    h += k >= 0 ? '<p class="d-equipe" style="--c:' + e.c + '">🚀 Tu es dans l\'<b>équipe ' + esc(e.nom) + "</b> : chaque bonne réponse fait avancer votre fusée.</p>"
+      : '<p class="d-equipe">🚀 Course : chaque bonne réponse fait avancer ta fusée, au tableau.</p>';
+  }
   if (s.fin) h += '<p class="d-etat' + (echue() ? " ko" : "") + '">' + (echue() ? "L'heure limite est passée (" + heure(s.fin) + ")." : "À rendre avant " + heure(s.fin) + ".") + "</p>";
   const fini = S.moi.fini || s.etat !== "ouverte" || echue();
   if (fini && !(s.corrige || s.formatif)) {

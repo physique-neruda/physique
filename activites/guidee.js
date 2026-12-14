@@ -10,6 +10,8 @@
      seances/{…}/eleves/{uid}                     l'avancement de l'élève (écrit par lui seul)
      seances/{…}/visas/{uid}                      ses visas et déblocages (écrits par le professeur)
    Sans compte (accès de secours) ou sans réseau : tout marche sur l'appareil, rien n'est envoyé.
+   v65.21 : une activité sans fichier sur le site est cherchée dans la base (guidees/<filière>.<activité>, importée par
+   le professeur depuis l'espace prof ; même chiffrement par la clé de la filière ; commun/guidee-base.js, règles v10).
    ===================================================================== */
 const SDK = "https://www.gstatic.com/firebasejs/10.12.2/";
 const $ = id => document.getElementById(id);
@@ -570,11 +572,28 @@ function executer(texte) { const s = document.createElement("script"); s.textCon
 async function chargerContenu(fil) {
   const C = window.NerudaCles;
   let t;
-  if (C && C.enLigne) t = await C.texte("./" + PARAM + ".js.enc", "activites/" + PARAM + ".js", fil);
-  else { const r = await fetch("./" + PARAM + ".js", { cache: "no-cache" }); if (!r.ok) throw new Error("absent"); t = await r.text(); }
+  try {
+    if (C && C.enLigne) t = await C.texte("./" + PARAM + ".js.enc", "activites/" + PARAM + ".js", fil);
+    else { const r = await fetch("./" + PARAM + ".js", { cache: "no-cache" }); if (!r.ok) throw new Error("absent"); t = await r.text(); }
+  } catch (e) {
+    if (!(e && e.message === "absent")) throw e;
+    // v65.21 : pas de fichier sur le site -> une activité importée par le professeur dans la base (commun/guidee-base.js)
+    const env = await lireDeLaBase();
+    window.IMAGES = env.images || {};
+    t = env.code;
+  }
   executer(t);
   if (!window.ACTIVITE || !Array.isArray(window.ACTIVITE.etapes)) throw new Error("contenu illisible");
   installer(window.ACTIVITE);
+}
+async function lireDeLaBase() {
+  try { await import("../entrainement/compte.js?v=65"); } catch (e) { }          // c'est lui qui initialise Firebase
+  const [{ getApp }, F, B] = await Promise.all([import(SDK + "firebase-app.js"), import(SDK + "firebase-firestore.js"), import("../commun/guidee-base.js?v=1")]);
+  let essais = 0;
+  for (;;) {
+    try { return await B.lireGuidee(F, F.getFirestore(getApp()), PARAM, window.NerudaCles); }
+    catch (e) { if (e && e.message === "incomplet" && ++essais < 3) { await new Promise(r => setTimeout(r, 1500)); continue; } throw e; }
+  }
 }
 async function demarrer() {
   const m = MOTIF.exec(PARAM);
@@ -591,7 +610,12 @@ async function demarrer() {
     return;
   }
   try { await chargerContenu(fil); }
-  catch (e) { panne(e && e.message === "absent" ? "Cette activité n'est pas sur le site." : "Le contenu de l'activité n'a pas pu être ouvert. Reconnecte-toi, puis recharge la page."); return; }
+  catch (e) {
+    console.warn("activité guidée : contenu", e && (e.code || e.message));
+    panne(e && e.message === "absent" ? "Cette activité n'est pas sur le site."
+      : e && e.code === "unavailable" ? "Cette activité est rangée dans la base du site, qui ne répond pas : vérifie le réseau, puis recharge la page."
+      : "Le contenu de l'activité n'a pas pu être ouvert. Reconnecte-toi, puis recharge la page."); return;
+  }
   const et = NC ? NC.etat() : null;
   S.compte = et;
   if (!et || !et.connecte || !et.uid) { S.local = true; S.raison = NC ? "sans-compte" : "sans-reseau"; }

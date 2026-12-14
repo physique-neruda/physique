@@ -358,3 +358,68 @@ Name `EDT_CLE`, Secret = la clé copiée › Add secret. Enfin onglet Actions �
   l'accueil passent la séance et la date dans l'adresse (`?seance=CRSA2&date=2026-12-11`).
 - Travail à faire : bouton **« Prochain cours (mar. 15/12) »** pour l'échéance, et « Donné le › Ce jour » la propose seul.
 - Sans code enseignant sur l'appareil, ou ouvert comme fichier : rien ne change par rapport à la v2.2.
+
+## v65.21 (14 décembre 2026) : importer une activité guidée depuis un fichier (sans Push)
+
+**Où** : `seance.html` › onglet Réglages › en bas, « Activités importées (sans Push) » › **Importer une activité (.json ou .js)**.
+La liste montre chaque activité importée (Ouvrir, Fichier .json pour la garder ou la transmettre, Supprimer).
+
+**Formats** (`guidees-import.js`) :
+- `.json` au format `neruda-activite-guidee` : `{format, v: 1, filiere, court, serie, prelude, activite: {id, titre, parties,
+  visas, etapes}, images}`. `activite` a la forme de `window.ACTIVITE` ; les vérifications programmées (`verif` d'une étape
+  ou d'un champ, `attendu` d'un champ) s'écrivent en texte (`"A => A.r('u') > 3 ? '' : 'Trop faible'"`), les petites
+  fonctions qu'elles utilisent dans `prelude`. Variante `code` (le script complet) : c'est ce que donne « Fichier .json ».
+- `.js` d'activité du site, en clair (`window.IMAGES = …; window.ACTIVITE = …;`), tel qu'avant `outils/chiffrer.py`.
+Le fichier est exécuté dans un cadre isolé (iframe sandbox), jamais dans la page qui tient les clés, puis contrôlé (id,
+parties, types d'étapes, visas, images) : les erreurs s'affichent et bloquent l'enregistrement.
+
+**Stockage (règles v10)** : `guidees/{filière}.{activité}` (titre, nom court, série, nombre de morceaux, date : en clair,
+comme la liste de `seance.js`) + `guidees/{…}/morceaux/{0..n}` : le contenu CHIFFRÉ avec la clé de la filière, même format
+que les fichiers `.enc` (NRD1, AES-GCM, AAD `guidees/<filière>.<activité>`), coupé en morceaux de 700 000 caractères (12 au
+plus, ≈ 6 Mo). Lecture : tout le monde (sans la clé, c'est illisible, comme les `.enc` du dépôt public) ; écriture et
+liste : le professeur seul. Écriture en un seul lot : un élève ne lit jamais un mélange de deux versions.
+
+**Élèves** : même adresse que les autres activités, `activites/guidee.html?a=<filière>.<activité>` (QR code dans Réglages).
+La page cherche d'abord le fichier `.enc` du site, puis la base (`commun/guidee-base.js`). Séances, visas, avancement :
+inchangés (`seances/{classe}--{activité}`). Réimporter (même filière, même `id`) remplace l'activité et garde les séances.
+Un `id` déjà publié en fichier est refusé. Tests : `node --test entrainement/tests/guidee-import.test.mjs`
+(avec `TP3_JS=… TP3_JSON=…` : compare l'épreuve TP 3 en .js et en .json).
+
+## v65.22 (14 décembre 2026) : Questions en direct, enchaînement libre et tableau en direct
+
+- **Les élèves avancent seuls par défaut** : au lancement, « Les élèves avancent seuls (à leur rythme) » est coché
+  d'office (le choix est retenu sur l'appareil, réglage `direct.mode2`). « Vous faites avancer la classe, question par
+  question » reste possible.
+- **Libérer la classe en cours de séance** : en mode piloté, le bouton « Laisser les élèves avancer seuls » passe la
+  séance à son rythme sans rien perdre ; chaque élève reprend à sa première question sans réponse.
+- **Tableau des réponses en direct** (comme Socrative) : une ligne par élève, une colonne par question, case verte
+  (juste), rouge (faux) ou bleue (réponse donnée, pas encore jugée), score de chaque élève et % de la classe par question.
+  Sur la page prof (piloté et à son rythme, note /20), et au vidéoprojecteur : bouton « Tableau au vidéoprojecteur ↗ »
+  ou boutons Question / Tableau en bas de l'écran (`direct.html?ecran=<classe>&vue=tableau`). À l'écran : « Masquer
+  les noms » (Élève 1, 2… dans un ordre mélangé) et « Masquer juste/faux ». En piloté, la question en cours reste
+  en bleu tant que les réponses sont ouvertes, pour ne pas souffler la bonne réponse.
+- L'écran suit aussi le questionnaire chiffré de la séance (`direct-prof`), ce qui lui permet d'afficher les noms
+  déchiffrés et les corrections. Aucune règle Firestore à changer.
+- **Afficher ou non les réponses** au vidéoprojecteur : bouton « Masquer les réponses » du tableau (les cases ne gardent
+  que leur couleur), en plus de « Masquer les noms » et « Masquer juste/faux » (réglages `direct.ecranTexte`,
+  `direct.ecranNoms`, `direct.ecranJuste`, retenus sur l'appareil).
+- **Mode course** (façon « Space Race ») : au lancement « à son rythme », choisir « Mode course » : chacun pour soi ou
+  2 à 6 équipes (Rouge, Bleue, Verte, Orange, Violette, Jaune). Les élèves de la classe sont répartis au hasard, à
+  tour de rôle (`course: {n, eq: {uid: équipe}}` dans `direct/{classe}` ; un élève absent de la liste reçoit une équipe
+  tirée de son uid). Chaque bonne réponse fait avancer la fusée : avancée d'une équipe = bonnes réponses / (élèves
+  de l'équipe × questions notées), en individuel bonnes réponses / questions notées (seuls les élèves qui ont commencé
+  ont une piste). L'élève voit la couleur de son équipe en haut de sa page. Écran : vue « Course » par défaut
+  (`&vue=course`), 🏆 à 100 %. Sur la page prof : la course au-dessus du tableau, avec le détail par équipe.
+
+## v65.23 (14 décembre 2026) : Mot mystère en ligne, épreuve TP 3 v2 à importer
+
+- **Jeu « Mot mystère »** (dossier `../jeux/`, voir aussi `jeu_mot_mystere_v2/LISEZMOI` sur le Drive) : version classe
+  `jeux/mot-mystere.html` (à projeter : dos au tableau, téléphone de l'animateur par QR code, version inversée ;
+  coopératif ou 2 à 4 équipes) et version solo `jeux/mot-mystere-solo.html` (« Qui suis-je ? », « À deux »).
+  Tuile « Mot mystère » dans la rubrique En classe de l'accueil ; bloc « Jeux » dans Mon espace des élèves.
+  Listes : `jeux/mots/mots-<classe>.js` (v2.1 : 1re STI2D ch. 0-7, CRSA ch. 0-6, TSMA ch. 0-5, ET c00-c05 et tp01-tp05). Records dans le navigateur seulement.
+  Rien dans la base, aucune règle à changer.
+- **Épreuve expérimentale TP 3 BTS ET1, v2** (boîte C50 à 1,50 µF, R = 1000 Ω) : pas de fichier dans le dépôt (le dépôt
+  est public, l'activité n'y est pas en clair) ; elle s'importe avec la fonction de la v65.21 : Activités guidées ›
+  Réglages › « Importer une activité » › `bts-et.epreuve-tp03_v2.json`. Adresse élève (QR code de la feuille) :
+  `activites/guidee.html?a=bts-et.epreuve-tp03` (le site cherche le .enc puis la base).

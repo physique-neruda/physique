@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#EDF1F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F1419" media="(prefers-color-scheme: dark)">
+<title>Mot mystère · en classe</title>
+<!--
+  Mot mystère, VERSION CLASSE (v2, 14/12/2026) : page projetée par le professeur. Trois formules :
+    dos       un élève dos au tableau, la classe (ou son équipe) lui fait deviner ; le prof valide au clavier
+    animateur les groupes jouent sur un téléphone : QR code projeté → mot-mystere-solo.html?mode=deux
+    inverse   la page montre les indices un par un, les équipes répondent sur ardoise
+  Équipes : 0 = toute la classe en coopératif (objectif à atteindre), 2 à 4 équipes en compétition.
+  Lien direct : mot-mystere.html?classe=bts-crsa&ch=ch05&formule=dos&duree=120&equipes=0&objectif=6
+  Moteur commun : mot-mystere.js ; listes : mots/mots-<classe>.js. Ni Firebase ni compte.
+-->
+<link rel="stylesheet" href="../commun/theme.css?v=64">
+<link rel="stylesheet" href="mot-mystere.css?v=2">
+</head>
+<body data-page="classe">
+
+<main id="choix" class="choix">
+  <p class="note"><a href="../index.html">Accueil du site</a> · <a href="mot-mystere-solo.html">Version élève (solo)</a></p>
+  <h1>Mot mystère · en classe</h1>
+  <p class="sous">Faire deviner les notions du cours sans prononcer les mots interdits.</p>
+
+  <section class="bloc">
+    <h2>1. La formule</h2>
+    <div class="formules">
+      <label><input type="radio" name="formule" value="dos" checked><span><b>Dos au tableau</b>
+        <small>Un élève tourne le dos à l'écran ; la classe lui fait deviner. Vous validez au clavier ou à la télécommande.</small></span></label>
+      <label><input type="radio" name="formule" value="animateur"><span><b>Téléphone de l'animateur</b>
+        <small>Par groupes : un élève lit le mot sur un téléphone tenu à plat et le fait deviner. QR code projeté.</small></span></label>
+      <label><input type="radio" name="formule" value="inverse"><span><b>Version inversée</b>
+        <small>Les indices s'affichent un par un ; les équipes écrivent la réponse sur ardoise. Moins d'indices, plus de points.</small></span></label>
+    </div>
+  </section>
+
+  <section class="bloc">
+    <h2>2. Les mots</h2>
+    <div class="onglets" id="classes" role="group" aria-label="Classe"></div>
+    <div id="zoneChapitres"><p class="vide">Choisissez une classe.</p></div>
+    <div id="zonePerso" hidden>
+      <p class="note">Un mot par ligne : <code>mot | interdit, interdit | rappel | indice ; indice</code>.
+        Seul le mot est obligatoire. Une ligne qui commence par <code>#</code> est ignorée. La liste reste dans ce navigateur.</p>
+      <textarea id="perso" spellcheck="false" placeholder="Pression | pascal, force, surface, bar | p = F / S&#10;Débit volumique | volume, temps, Qv | Qv = S × v"></textarea>
+    </div>
+  </section>
+
+  <section class="bloc">
+    <h2>3. Les réglages</h2>
+    <div class="reglages">
+      <label data-pour="dos inverse">Qui joue ?
+        <select id="equipes">
+          <option value="0">Toute la classe ensemble (objectif)</option><option value="2" selected>2 équipes</option>
+          <option value="3">3 équipes</option><option value="4">4 équipes</option>
+        </select>
+      </label>
+      <label data-pour="dos" data-si-coop>Objectif de la classe
+        <select id="objectif">
+          <option value="3">3 mots</option><option value="5">5 mots</option><option value="6" selected>6 mots</option>
+          <option value="8">8 mots</option><option value="10">10 mots</option><option value="15">15 mots</option>
+        </select>
+      </label>
+      <label data-pour="dos animateur">Durée d'une manche
+        <select id="duree">
+          <option value="30">30 s</option><option value="60">1 min</option><option value="90">1 min 30</option>
+          <option value="120" selected>2 min</option><option value="180">3 min</option><option value="0">Sans limite</option>
+        </select>
+      </label>
+      <label data-pour="inverse">Nombre de mots
+        <select id="nbMots">
+          <option value="5">5</option><option value="10" selected>10</option><option value="15">15</option><option value="0">Tous</option>
+        </select>
+      </label>
+      <label data-pour="dos">Mot interdit prononcé
+        <select id="tabou">
+          <option value="passer" selected>On passe au mot suivant, sans point</option>
+          <option value="moins1">On passe, et l'équipe perd 1 point</option>
+        </select>
+      </label>
+      <label class="case" data-pour="dos animateur"><input type="checkbox" id="interdits" checked> Afficher les mots interdits</label>
+      <label class="case"><input type="checkbox" id="son" checked> Sons</label>
+    </div>
+    <div class="actions">
+      <button class="bouton" id="jouer">Jouer</button>
+      <button class="bouton second" id="btnRegles">Projeter les règles</button>
+    </div>
+    <p class="note" id="msgChoix"></p>
+  </section>
+
+  <section class="bloc note">
+    <h2>Commandes au tableau</h2>
+    <p><b>Dos au tableau</b> : <kbd>→</kbd> ou <kbd>Espace</kbd> trouvé · <kbd>←</kbd> passer · <kbd>T</kbd> mot interdit ·
+      <kbd>P</kbd> pause · <kbd>R</kbd> règles. Télécommande : page suivante = trouvé, page précédente = passer.</p>
+    <p><b>Version inversée</b> : <kbd>→</kbd> indice suivant · <kbd>Entrée</kbd> réponse · <kbd>1</kbd> à <kbd>4</kbd> l'équipe a trouvé
+      (<kbd>C</kbd> en classe entière) · <kbd>Espace</kbd> mot suivant.</p>
+  </section>
+</main>
+
+<div id="jeu" hidden>
+  <div class="barre">
+    <span class="equipe" id="equipeNom"></span>
+    <span class="scores" id="scores"></span>
+    <span class="chrono" id="chrono"></span>
+  </div>
+  <div class="carte" id="carte"></div>
+  <div class="commandes" id="commandes"></div>
+  <div class="zone g" id="zoneG" hidden></div>
+  <div class="zone d" id="zoneD" hidden></div>
+</div>
+
+<div id="regles" hidden></div>
+<main id="bilan" hidden></main>
+
+<script src="../commun/qrcode.js"></script>
+<script src="mot-mystere.js?v=2"></script>
+</body>
+</html>
