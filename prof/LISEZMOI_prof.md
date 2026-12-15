@@ -455,3 +455,17 @@ Un `id` déjà publié en fichier est refusé. Tests : `node --test entrainement
   l'indice où l'élève a répondu. Écran : indices en grand, puis réponses regroupées (« pression ×12 ») et le mot.
 - **À son rythme** : l'élève dévoile lui-même « Un autre indice » ; le nombre d'indices vus part avec la réponse (`k`).
 - Tableau, course et vue Correction fonctionnent aussi avec ce type. Aucune règle Firestore à changer.
+
+## v65.26 (15 décembre 2026) : images dans les questions en direct
+
+- Les questions des **bilans du site** gardaient déjà leurs figures. Désormais, **toute question** peut recevoir une image
+  (photo, schéma) : Préparer › « 2. Choisir les questions » › bouton « ＋ Image » de la question (« Changer l'image »,
+  « Retirer »). L'image est choisie sur l'appareil et réduite sur place (900 px au plus, JPEG, 140 ko au plus) ; 520 ko
+  d'images au plus par séance (la séance publiée est un seul document de la base, 1 Mo au plus).
+- Affichage : sous l'énoncé, sur le téléphone de l'élève, sur la page prof et au vidéoprojecteur (vues Question et
+  Correction). Champ `img` (data:image/…;base64, vérifié par `Q.normaliser`), rendu par `Q.imageHtml`.
+- Dans les documents chiffrés du professeur (séance en cours, Mes questionnaires, séances passées ; 200 ko au plus
+  chacun d'après les règles), l'image est rangée dans son propre document chiffré (`sorte: "image"`, id tiré de
+  l'image, partagé si la même image revient) et la question ne garde que `imgId`. Aucune règle Firestore à changer.
+- Avec le lien du jeu Mot mystère (`?source=mots&fil=…&ch=…`, ajouté par le fil du jeu) : Préparer s'ouvre directement
+  sur la source « Mot mystère », la bonne classe et les chapitres cochés.

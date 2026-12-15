@@ -26,7 +26,7 @@ import {
   garde, eleves, comptes, esc, reglage, idOpaque, idAleatoire, chiffrerDoc, dechiffrerDoc,
   toast, ouvrirFeuille, fermerFeuille, confirmer, copier, telecharger, csv, afficherSynchro, CLASSES_DE, FIL_DE
 } from "./socle.js?v=65.24";
-import * as Q from "../entrainement/direct-commun.js?v=65.25";
+import * as Q from "../entrainement/direct-commun.js?v=65.26";
 
 const $ = id => document.getElementById(id);
 const SITE = "https://physique-neruda.github.io/physique/";
@@ -42,7 +42,8 @@ const P = {
   seance: null, meta: null, complet: null, reponses: new Map(), comptes: [], abonnements: [],
   prof: [], profLu: false,               // documents direct-prof déchiffrés : {id, sorte, …}
   brouillon: null,                       // questionnaire en préparation {titre, questions, coches, source, fil}
-  source: "site", rapideType: "4", vueArchive: null,
+  source: ["site", "mots", "miens", "fichier", "texte"].includes(PAR.get("source")) ? PAR.get("source") : "site",   // ?source=mots : lien du jeu Mot mystère
+  rapideType: "4", vueArchive: null,
   vueEcran: ["question", "tableau", "course", "analyse"].includes(PAR.get("vue")) ? PAR.get("vue") : null,
   analyseI: 0, analyseVoir: false        // vue « Correction » de l'écran : question montrée, bonne réponse dévoilée
 };
@@ -72,15 +73,36 @@ function svgQrCalcul(texte) {
 }
 const cheminProf = id => "direct-prof/" + id;
 async function ecrireProf(id, objet) {
+  if (objet && Array.isArray(objet.questions) && objet.questions.some(q => q && q.img)) objet = Object.assign({}, objet, { questions: await rangerImages(objet.questions) });
   const d = await chiffrerDoc(cheminProf(id), objet);
   if (d.d.length > 190000) throw new Error("trop gros pour la base (" + Math.round(d.d.length / 1000) + " ko chiffrés)");
   await setDoc(doc(db, "direct-prof", id), d);
 }
+/* v65.26 : images des questions, chacune dans son document chiffré (direct-prof/{id tiré de l'image}) */
+const IMAGES = new Map();
+async function rangerImages(questions) {
+  return Promise.all(questions.map(async q => {
+    if (!q || !q.img) return q;
+    const id = await idOpaque("direct|image|" + q.img);
+    if (!IMAGES.has(id)) { await ecrireProf(id, { sorte: "image", v: 1, img: q.img }); IMAGES.set(id, q.img); }
+    const r = Object.assign({}, q, { imgId: id }); delete r.img; return r;
+  }));
+}
+async function rendreImages(questions) {
+  return Promise.all((questions || []).map(async q => {
+    if (!q || q.img || !q.imgId) return q;
+    let u = IMAGES.get(q.imgId);
+    if (!u) try { const d = await getDoc(doc(db, "direct-prof", q.imgId)); const o = d.exists() ? await dechiffrerDoc(cheminProf(d.id), d.data()) : null; u = o && o.img; if (u) IMAGES.set(q.imgId, u); } catch (e) { }
+    return u ? Object.assign({}, q, { img: u }) : q;
+  }));
+}
+async function ouvrirEncours(o) { if (o && Array.isArray(o.questions)) o.questions = await rendreImages(o.questions); return o; }
 async function lireProf() {
   const snap = await getDocs(collection(db, "direct-prof"));
   const res = [];
   for (const d of snap.docs) {
     const o = await dechiffrerDoc(cheminProf(d.id), d.data());
+    if (o && o.sorte === "image") { IMAGES.set(d.id, o.img); continue; }
     if (o && o.sorte) res.push(Object.assign(o, { id: d.id }));
   }
   P.prof = res; P.profLu = true;
@@ -151,7 +173,7 @@ async function fermer(sansMessage) {
   try { await ecrireProf(await idOpaque("direct|archive|" + a.sid), a); }
   catch (e) {
     // trop gros : on garde les réponses, sans les explications ni les figures
-    a.questions = a.questions.map(q => Object.assign({}, q, { q: Q.sansBalises(q.q).slice(0, 300), expl: "" }));
+    a.questions = a.questions.map(q => Object.assign({}, q, { q: Q.sansBalises(q.q).slice(0, 300), expl: "", img: undefined }));
     await ecrireProf(await idOpaque("direct|archive|" + a.sid), a);
   }
   await publier({ etat: "fermee" });
@@ -168,12 +190,12 @@ async function suivreClasse(classe) {
   P.seance = null; P.complet = null; P.reponses = new Map(); P.seanceLue = false;
   const idEc = await idEncours(classe);
   /* l'écran n'attend pas : la séance s'affiche dès qu'elle arrive, le questionnaire complet suit (abonnement ci-dessous) */
-  if (!ECRAN) try { const d = await getDoc(doc(db, "direct-prof", idEc)); P.complet = d.exists() ? await dechiffrerDoc(cheminProf(d.id), d.data()) : null; } catch (e) { P.complet = null; }
+  if (!ECRAN) try { const d = await getDoc(doc(db, "direct-prof", idEc)); P.complet = d.exists() ? await ouvrirEncours(await dechiffrerDoc(cheminProf(d.id), d.data())) : null; } catch (e) { P.complet = null; }
   /* v65.22 : le questionnaire complet suivi en direct (l'écran du vidéoprojecteur voit aussi les changements de mode
      et les questions rapides ajoutées depuis le téléphone) */
   P.abonnements.push(onSnapshot(doc(db, "direct-prof", idEc), async snap => {
     if (CLASSE !== classe) return;
-    const c = snap.exists() ? await dechiffrerDoc(cheminProf(snap.id), snap.data()) : null;
+    const c = snap.exists() ? await ouvrirEncours(await dechiffrerDoc(cheminProf(snap.id), snap.data())) : null;
     if (c && c.sid && (!P.complet || P.complet.sid !== c.sid || JSON.stringify(c) !== JSON.stringify(P.complet))) { P.complet = c; rendreTout(); }
   }, () => { }));
   P.abonnements.push(onSnapshot(doc(db, "direct", classe), { includeMetadataChanges: true }, snap => {
@@ -260,7 +282,7 @@ function rendrePilote() {
   const rep = repartition(q, i), ros = roster();
   let h = '<div class="carte"><p class="aide" style="margin:0 0 6px">' + (c.mode === "rapide" ? "Question rapide " + (i + 1) : "Question " + (i + 1) + " / " + c.questions.length)
     + " · " + esc(Q.TYPES[q.t]) + " · " + { question: "réponses ouvertes", resultats: "résultats montrés", correction: "correction montrée" }[s.phase] + "</p>";
-  h += '<div class="enonce">' + q.q + "</div>";
+  h += '<div class="enonce">' + q.q + Q.imageHtml(q, "q-img") + "</div>";
   h += '<div class="compte">' + rep.total + " <small>/ " + ros.length + " réponse" + (rep.total > 1 ? "s" : "") + "</small></div>";
   if (q.t === "mot") {
     const k = Math.min(s.indice || 1, q.indices.length);
@@ -514,9 +536,9 @@ async function rendrePreparer() {
     const miens = P.prof.filter(x => x.sorte === "questionnaire").sort((a, b) => (b.maj || 0) - (a.maj || 0));
     sz.innerHTML = miens.length ? miens.map(x => '<div class="arch" data-mien="' + esc(x.id) + '"><span><b>' + esc(x.titre) + "</b><small>" + x.questions.length + " questions · " + esc(dateFr(x.maj || 0)) + "</small></span><span>›</span></div>").join("")
       : '<p class="vide">Aucun questionnaire enregistré. Importez un fichier ou collez un texte, puis « Enregistrer dans Mes questionnaires ».</p>';
-    sz.querySelectorAll("[data-mien]").forEach(el => el.onclick = () => {
+    sz.querySelectorAll("[data-mien]").forEach(el => el.onclick = async () => {
       const x = P.prof.find(y => y.id === el.dataset.mien);
-      nouveauBrouillon({ titre: x.titre, questions: x.questions.map(Q.normaliser).filter(Boolean), fil: x.fil || fil, source: "miens", id: x.id });
+      nouveauBrouillon({ titre: x.titre, questions: (await rendreImages(x.questions)).map(Q.normaliser).filter(Boolean), fil: x.fil || fil, source: "miens", id: x.id });
     });
   } else if (P.source === "fichier") {
     sz.innerHTML = '<p class="aide" style="margin-top:0">Le fichier .xlsx au modèle d\'import de Socrative (celui des collections), ou un fichier .txt au format texte. Il est lu sur cet appareil.</p>'
@@ -542,6 +564,19 @@ async function rendrePreparer() {
   }
   rendreBrouillon();
 }
+/* une image réduite pour tenir dans la séance : 900 px au plus, JPEG, qualité baissée jusqu'à passer sous IMG_MAX */
+async function reduireImage(f) {
+  if (!/^image\//.test(f.type)) throw new Error("ce n'est pas une image");
+  const bm = await createImageBitmap(f);
+  for (const [cote, qual] of [[900, 0.8], [900, 0.65], [760, 0.6], [640, 0.55], [520, 0.5]]) {
+    const r = Math.min(1, cote / Math.max(bm.width, bm.height)), cv = document.createElement("canvas");
+    cv.width = Math.round(bm.width * r); cv.height = Math.round(bm.height * r);
+    const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(bm, 0, 0, cv.width, cv.height);
+    const u = cv.toDataURL("image/jpeg", qual);
+    if (u.length <= Q.IMG_MAX) return u;
+  }
+  throw new Error("trop lourde, même réduite");
+}
 function nouveauBrouillon(b) {
   P.brouillon = Object.assign({ coches: b.questions.map(() => true) }, b);
   rendreBrouillon();
@@ -560,9 +595,13 @@ function rendreBrouillon() {
   b.questions.forEach((q, i) => {
     const rep = q.t === "mot" ? "mot : " + (q.mot || "?") + " · " + q.indices.length + " indices" : q.t === "num" && q.num && isFinite(q.num.v) ? "= " + nbFr(q.num.v) + " " + (q.num.u || "") : q.b ? "réponse " + q.b.map(k => Q.LETTRES[k]).join(", ") : q.t === "libre" ? "non notée" : "bonne réponse inconnue";
     h += '<label class="qi' + (b.coches[i] ? "" : " off") + '"><input type="checkbox" data-q="' + i + '"' + (b.coches[i] ? " checked" : "") + '><span class="tx"><span class="ty">' + esc(Q.TYPES[q.t]) + "</span>"
-      + esc(Q.sansBalises(q.q).slice(0, 160)) + "<small>" + (q.choix ? q.choix.map((c, k) => Q.LETTRES[k] + ") " + Q.sansBalises(c).slice(0, 40)).join("  ·  ") + " — " : "") + esc(rep) + "</small></span></label>";
+      + esc(Q.sansBalises(q.q).slice(0, 160)) + "<small>" + (q.choix ? q.choix.map((c, k) => Q.LETTRES[k] + ") " + Q.sansBalises(c).slice(0, 40)).join("  ·  ") + " — " : "") + esc(rep) + "</small>"
+      + '<span class="qi-img">' + (q.img ? Q.imageHtml(q, "vign") + '<button type="button" class="mini" data-img="' + i + '">Changer l\'image</button><button type="button" class="mini" data-sans-img="' + i + '">Retirer</button>'
+        : '<button type="button" class="mini" data-img="' + i + '">＋ Image</button>') + "</span></span></label>";
   });
-  h += "</div>";
+  h += '</div><input type="file" id="img-fichier" accept="image/*" hidden>';
+  const poids = b.questions.reduce((n, q, i) => n + (b.coches[i] && q.img ? q.img.length : 0), 0);
+  if (poids > Q.IMG_TOTAL) h += '<div class="avert">Trop d\'images pour une seule séance (' + Math.round(poids / 1000) + " ko sur " + Math.round(Q.IMG_TOTAL / 1000) + " ko) : retirez-en ou décochez des questions.</div>";
   if (b.source === "fichier" || b.source === "texte" || b.source === "miens" || b.source === "mots") h += '<div class="actions"><button class="gros sec" id="b-garder">' + (b.source === "miens" ? "Enregistrer les changements" : "Enregistrer dans Mes questionnaires") + "</button>"
     + (b.source === "miens" ? '<button class="gros danger" id="b-suppr">Supprimer ce questionnaire</button>' : "") + "</div>";
   h += "</div>";
@@ -582,6 +621,20 @@ function rendreBrouillon() {
   $("b-titre").oninput = ev => { b.titre = ev.target.value; };
   z.querySelectorAll("[data-q]").forEach(c => c.onchange = () => { b.coches[+c.dataset.q] = c.checked; rendreBrouillon(); });
   $("b-tout").onclick = () => { b.coches = b.coches.map(() => true); rendreBrouillon(); };
+  /* v65.26 : image d'une question : choisie sur l'appareil, réduite (900 px au plus, JPEG), jamais envoyée ailleurs que dans la question */
+  const fi = $("img-fichier");
+  z.querySelectorAll("[data-img]").forEach(x => x.onclick = ev => { ev.preventDefault(); fi.dataset.i = x.dataset.img; fi.value = ""; fi.click(); });
+  z.querySelectorAll("[data-sans-img]").forEach(x => x.onclick = ev => { ev.preventDefault(); delete b.questions[+x.dataset.sansImg].img; rendreBrouillon(); });
+  fi.onchange = async () => {
+    const f = fi.files[0], i = +fi.dataset.i; if (!f || !b.questions[i]) return;
+    try {
+      const url = await reduireImage(f);
+      const autres = b.questions.reduce((n, q, k) => n + (k !== i && b.coches[k] && q.img ? q.img.length : 0), 0);
+      if (autres + url.length > Q.IMG_TOTAL) { toast("Trop d'images pour une séance : retirez-en une d'abord."); return; }
+      b.questions[i] = Object.assign({}, b.questions[i], { img: url }); rendreBrouillon();
+      toast("Image ajoutée (" + Math.round(url.length / 1000) + " ko).");
+    } catch (e) { toast("Image illisible : " + e.message); }
+  };
   $("b-rien").onclick = () => { b.coches = b.coches.map(() => false); rendreBrouillon(); };
   const majOpt = () => { const r = z.querySelector("[name=mode]:checked").value === "rythme"; $("opt-rythme").style.display = $("opt-course").style.display = r ? "" : "none"; };
   z.querySelectorAll("[name=mode]").forEach(r => r.onchange = majOpt); majOpt();
@@ -598,6 +651,7 @@ function rendreBrouillon() {
     await deleteDoc(doc(db, "direct-prof", b.id)); P.profLu = false; P.brouillon = null; rendrePreparer(); toast("Supprimé.");
   });
   $("b-lancer").onclick = () => {
+    if (poids > Q.IMG_TOTAL) { toast("Trop d'images pour une séance : retirez-en ou décochez des questions."); return; }
     const mode = z.querySelector("[name=mode]:checked").value, formatif = z.querySelector("[name=form]:checked").value === "oui";
     const melange = $("melange").checked, finv = $("fin").value, fin = finv ? new Date(finv).getTime() : 0;
     if (fin && fin < maintenant()) { toast("L'heure limite est déjà passée."); return; }
@@ -714,7 +768,7 @@ function rendreEcran() {
     h += '<span class="n">' + rep.total + " <small>/ " + nEleves + " réponse" + (rep.total > 1 ? "s" : "") + "</small></span></div>";
     h += '<div class="ec-corps"><div class="ec-q"><p class="ec-msg ec-num">Question ' + (i + 1) + " / " + nmax + " · " + esc(Q.TYPES[q.t] || "")
       + (bonne && rep.total ? ' · <b class="ec-ok">' + pct(rep.justes, rep.total) + " % de réponses justes</b>" : "") + "</p>";
-    h += '<div class="e">' + q.q + "</div>" + reponsesEcran(q, rep, true, bonne) + "</div></div>";
+    h += '<div class="e">' + q.q + Q.imageHtml(q, "q-img") + "</div>" + reponsesEcran(q, rep, true, bonne) + "</div></div>";
     poser(z, h + barre('<button type="button" id="an-prec"' + (i ? "" : " disabled") + '>← Précédente</button><button type="button" id="an-voir" class="fort">'
       + (P.analyseVoir ? "Cacher la réponse" : "Montrer la réponse") + '</button><button type="button" id="an-suiv"' + (i < nmax - 1 ? "" : " disabled") + ">Suivante →</button>"));
     brancherEcran();
@@ -762,7 +816,7 @@ function rendreEcran() {
     h += '<div class="ec-corps"><div class="ec-q">';
     if (q) {
       h += '<p class="ec-msg" style="font-size:1.4vw;margin:0 0 .6vw">' + (s.mode === "rapide" ? "Question rapide" : "Question " + (i + 1) + (s.nb ? " / " + s.nb : "")) + "</p>";
-      h += '<div class="e">' + q.q + "</div>";
+      h += '<div class="e">' + q.q + Q.imageHtml(q, "q-img") + "</div>";
       const voir = s.phase !== "question", bonne = s.phase === "correction" && Q.connue(q);
       h += reponsesEcran(q, rep, voir, bonne);
     } else h += '<p class="ec-msg">Le questionnaire va commencer.</p>';
@@ -861,6 +915,12 @@ garde($("verrou")).then(async () => {
   const classes = Object.values(CLASSES_DE).flat();
   let c = ECRAN && classes.includes(ECRAN) ? ECRAN : reglage("direct.classe");
   if (!classes.includes(c)) c = classes[0];
+  /* lien du jeu Mot mystère (version inversée) : ?source=mots&fil=<filière>&ch=<chapitres> */
+  const filVoulu = !ECRAN && PAR.get("fil");
+  if (filVoulu) {
+    if (FIL_DE[c] !== filVoulu) c = classes.find(x => FIL_DE[x] === filVoulu) || c;
+    if (PAR.get("ch")) reglage("direct.motsCh." + filVoulu, PAR.get("ch"));
+  }
   if (ECRAN) { $("ecran").hidden = false; document.title = "Écran — " + libClasse(c); }
   else {
     $("contenu").hidden = false; $("nav").hidden = false;
@@ -868,6 +928,7 @@ garde($("verrou")).then(async () => {
     $("classe").onchange = ev => { P.brouillon = null; P.vueArchive = null; suivreClasse(ev.target.value).then(() => { if ($("v-preparer").classList.contains("on")) rendrePreparer(); }); };
   }
   await suivreClasse(c);
+  if (!ECRAN && PAR.get("source")) montrerVue("preparer");
   if (ECRAN) {
     listes.then(() => rendreTout());
     document.addEventListener("keydown", ev => {

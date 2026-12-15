@@ -76,6 +76,7 @@ body.direct{margin:0;background:var(--papier);color:var(--encre);font-family:var
 .d-ind li small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.05em;opacity:.65}
 .d-plus{margin:0 0 12px;width:100%}
 .d-ardoise input{font-size:22px;font-weight:650;text-align:center;letter-spacing:.02em}
+.d-img{display:block;max-width:100%;max-height:45vh;margin:0 auto 12px;border-radius:10px;background:#fff}
 </style>
 </head>
 <body class="direct">
@@ -96,7 +97,7 @@ body.direct{margin:0;background:var(--papier);color:var(--encre);font-family:var
 <script type="module">
   import("./compte.js?v=65").catch(function (e) { console.warn("Compte indisponible :", e && e.message); });
 </script>
-<script type="module" src="direct.js?v=65.25"></script>
+<script type="module" src="direct.js?v=65.26"></script>
 <script>/* bouton-retour v1 */(function(a){if(!a)return;a.addEventListener('click',function(e){try{var r=document.referrer;if(r&&new URL(r).origin===location.origin&&!/\/animations\//.test(new URL(r).pathname)&&history.length>1){e.preventDefault();history.back();}}catch(x){}});})(document.querySelector('a.retour,#retourSite'));</script>
 </body>
 </html>

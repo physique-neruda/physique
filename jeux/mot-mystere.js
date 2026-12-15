@@ -217,6 +217,7 @@
     return classeChoisie + "|" + ch + "|" + f + (f === "deux" ? "|" + val("duree") : (f === "quisuisje" ? "|" + val("nbMots") : ""));
   }
   function majRecord() {
+    majLienDirect();
     if (PAGE !== "solo" || !$("records")) return;
     var k = cleRecord(), r = k && lireJSON(CLE_RECORDS)[k];
     $("records").textContent = r ? "Ton record avec ces réglages : " + r.score + (r.max ? " / " + r.max : "") + " (" + r.date + ")" : "";
@@ -245,6 +246,15 @@
         '<b class="oui">Permis</b> : ' + PERMIS, '<b class="non">Interdit</b> : ' + INTERDIT,
         "Mot interdit prononcé : on passe au mot suivant" + (r.tabou === "moins1" ? " et l'équipe perd 1 point." : ", sans point."),
         "Le devineur peut dire « je passe » : le mot reviendra plus tard."];
+    } else if (r.formule === "face") {
+      o = "Un élève, l'animateur, fait deviner un maximum de mots à toute la classe" + (r.duree ? " en " + duree(r.duree) : "") + ".";
+      li = ["L'animateur se place face à la classe, le téléphone tenu à plat : lui seul voit le mot.",
+        "Pour répondre, on lève la main ; l'animateur donne la parole. Une seule réponse à la fois.",
+        "Dès que le mot est dit, l'animateur touche <b>Trouvé</b>. Mot trop difficile : il touche <b>Passer</b>.",
+        "L'élève qui trouve marque <b>1 point</b> (noté au tableau).",
+        "À la fin du temps, le dernier élève à avoir trouvé devient l'animateur : on lui passe le téléphone.",
+        '<b class="oui">Permis</b> : ' + PERMIS, '<b class="non">Interdit</b> : ' + INTERDIT,
+        "Mot interdit prononcé par l'animateur : il touche Passer, le mot est perdu."];
     } else if (r.formule === "animateur" || r.formule === "deux") {
       o = r.formule === "deux" ? "Fais deviner un maximum de mots à ton partenaire" + (r.duree ? " en " + duree(r.duree) : "") + ", puis échangez."
         : "Par groupes : faites deviner un maximum de mots" + (r.duree ? " en " + duree(r.duree) : "") + ", puis changez d'animateur.";
@@ -254,12 +264,16 @@
           : "Il fait deviner le mot sans dire les mots barrés, puis touche <b>Trouvé</b> ou <b>Passer</b>.",
         '<b class="oui">Permis</b> : ' + PERMIS, '<b class="non">Interdit</b> : ' + INTERDIT];
     } else if (r.formule === "inverse") {
-      o = r.coop ? "Toute la classe : chacun écrit sa réponse sur son ardoise." : "Les équipes s'affrontent : moins il faut d'indices, plus la réponse rapporte.";
-      li = ["Les indices apparaissent un par un au tableau.",
-        (r.coop ? "Chacun écrit" : "Chaque équipe se met d'accord et écrit") + " le mot sur l'ardoise, sans le montrer.",
-        "Au signal, on lève les ardoises. Un mot trouvé au 1er indice rapporte le plus de points ; chaque indice de plus en enlève un.",
-        "L'orthographe exacte n'est pas exigée : le mot doit être reconnaissable.",
-        "On ne change plus sa réponse une fois l'ardoise levée."];
+      o = r.coop ? "Toute la classe joue : chacun écrit sa réponse sur son ardoise, en secret."
+        : "Les équipes s'affrontent : plus on trouve tôt, plus la réponse rapporte. Mais attention : on garde sa réponse secrète jusqu'à la fin.";
+      li = ["Les indices apparaissent un par un au tableau, numérotés 1, 2, 3…",
+        (r.coop ? "Dès que tu penses avoir trouvé, écris" : "Dès que l'équipe pense avoir trouvé, elle écrit") +
+          " sur l'ardoise le <b>numéro de l'indice</b> affiché à ce moment et le mot, par exemple « 2 – pression ». L'ardoise reste <b>retournée, face cachée</b>.",
+        "Changement d'avis ? On barre et on réécrit avec le nouveau numéro : c'est la dernière réponse qui compte. On peut aussi attendre d'autres indices : c'est plus sûr, mais ça rapporte moins.",
+        "<b>Personne ne montre son ardoise avant la fin.</b> Quand la réponse s'affiche au tableau, tout le monde lève son ardoise <b>en même temps</b> : personne ne peut copier.",
+        r.coop ? "Le professeur compte les ardoises qui ont le bon mot."
+          : "Points : une bonne réponse écrite à l'indice 1 rapporte autant de points qu'il y a d'indices, puis un point de moins par indice (au moins 1). Mauvaise réponse ou ardoise vide : 0 point.",
+        "L'orthographe exacte n'est pas exigée : le mot doit être reconnaissable."];
     } else {
       o = "Trouve le mot du cours avec le moins d'indices possible.";
       li = ["Les indices arrivent un par un : rappel du cours, mots associés, puis l'initiale.",
@@ -288,7 +302,7 @@
     var q = new URLSearchParams();
     if (classeChoisie === "perso") q.set("liste", versB64($("perso").value));
     else { q.set("classe", classeChoisie); q.set("ch", chapitresCoches().join(",")); }
-    q.set("mode", "deux"); q.set("duree", String(r.duree)); q.set("interdits", r.interdits ? "1" : "0"); if (r.front) q.set("front", "1"); q.set("go", "1");
+    q.set("mode", "deux"); q.set("duree", String(r.duree)); q.set("interdits", r.interdits ? "1" : "0"); if (r.front && r.formule !== "face") q.set("front", "1"); q.set("go", "1");
     return location.href.split(/[?#]/)[0].replace(/mot-mystere\.html$/, "") + "mot-mystere-solo.html?" + q.toString();
   }
   function dessinerQr(cv, texte) {
@@ -300,9 +314,22 @@
     g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = "#000";
     for (var y = 0; y < qr.size; y++) for (var x = 0; x < qr.size; x++) if (qr.getModule(x, y)) g.fillRect((x + marge) * k, (y + marge) * k, k, k);
   }
+  /* Ardoise numérique : la même liste dans « Questions en direct » (espace prof), chaque élève répond sur son téléphone */
+  function lienDirect() {
+    if (!classeChoisie || classeChoisie === "perso") return "";
+    var q = new URLSearchParams();
+    q.set("source", "mots"); q.set("fil", classeChoisie); q.set("ch", chapitresCoches().join(","));
+    return "../prof/direct.html?" + q.toString();
+  }
+  function majLienDirect() {
+    var a = $("lienDirect"); if (!a) return;
+    var url = lienDirect();
+    a.hidden = !url; if (url) a.href = url;
+    $("lienDirectNote").textContent = url ? "" : (classeChoisie === "perso" ? "Pas possible avec une liste personnelle." : "Choisis d'abord la classe.");
+  }
   function lancerAnimateur(r) {
     var url = lienTelephone(r);
-    montrerRegles(r, '<div id="qrGrand"><canvas id="qrCanvas"></canvas><div><p class="objectif">Scannez avec un téléphone par groupe.</p>' +
+    montrerRegles(r, '<div id="qrGrand"><canvas id="qrCanvas"></canvas><div><p class="objectif">' + (r.formule === "face" ? "L'animateur scanne avec son téléphone (ou celui du professeur)." : "Scannez avec un téléphone par groupe.") + '</p>' +
       '<p class="note">Le téléphone ouvre la même liste de mots.<br><a href="' + esc(url) + '" target="_blank" rel="noopener">Ouvrir le lien ici</a></p></div></div>');
     try { dessinerQr($("qrCanvas"), url); }
     catch (e) { $("qrGrand").innerHTML = '<p class="note">QR code impossible (liste trop longue ou module absent). Lien : ' + esc(url) + "</p>"; }
@@ -317,7 +344,7 @@
     $("jeu").classList.toggle("tel", !!tel);
     $("jeu").classList.toggle("front", !!(G && G.front));
     $("zoneG").hidden = $("zoneD").hidden = !(G && G.front);
-    $("commandes").innerHTML = "";
+    $("commandes").innerHTML = ""; $("carte").classList.remove("revele");
   }
   function afficherBilan(html) {
     quitterPleinEcran();
@@ -376,7 +403,7 @@
         (G.sansCapteur ? " · sans capteur : touchez à droite (trouvé) ou à gauche (passer)" : "");
       var c = $("chrono");
       if (G.r.duree) {
-        var s = Math.max(0, Math.ceil(G.restant));
+        var s = Math.max(0, Math.ceil(G.restant == null ? G.r.duree : G.restant));
         c.textContent = Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2);
         c.classList.toggle("urgent", s <= 10);
       } else { c.textContent = G.pioche.length + " restants"; c.classList.remove("urgent"); }
@@ -546,44 +573,65 @@
   function motInverse() {
     G.i++;
     if (G.i >= G.deck.length) return finInverse();
-    G.m = G.deck[G.i]; G.clues = indicesDe(G.m); G.k = 1; G.revele = false; G.gagnants = [];
+    G.m = G.deck[G.i]; G.clues = indicesDe(G.m); G.k = 1; G.revele = false; G.gagnants = []; G.trouve = G.scores.map(function () { return 0; });
     dessinerInverse();
   }
+  function valeurA(k) { return Math.max(1, G.clues.length - k + 1); }
   function dessinerInverse() {
-    var html = '<ol class="indices">' + G.clues.slice(0, G.k).map(function (c) {
-      return "<li><small>" + esc(c.type) + "</small>" + esc(c.texte) + "</li>";
+    var html = '<ol class="indices">' + G.clues.slice(0, G.k).map(function (c, n) {
+      return "<li><small>Indice " + (n + 1) + " · " + esc(c.type) + "</small>" + esc(c.texte) + "</li>";
     }).join("") + "</ol>";
-    if (G.revele) html += '<div class="reponse">' + esc(G.m.mot) + "</div>";
-    else html += '<p class="valeur">Indice ' + G.k + " sur " + G.clues.length + (G.r.coop ? "" : " · une bonne réponse vaut " + pluriel(valeurIndice(), "point")) + "</p>";
-    $("carte").innerHTML = html;
+    if (G.revele) html += '<p class="valeur">Levez les ardoises !</p><div class="reponse">' + esc(G.m.mot) + "</div>" +
+      "";
+    else html += '<p class="valeur">Indice ' + G.k + " sur " + G.clues.length + (G.r.coop ? "" : " · une bonne réponse écrite maintenant vaut " + pluriel(valeurIndice(), "point")) +
+      "<br><small>Ardoises retournées jusqu'à la réponse.</small></p>";
+    $("carte").innerHTML = html; $("carte").classList.toggle("revele", !!G.revele);
     var b = [];
     if (!G.revele) {
       b.push({ id: "bIndice", txt: "Indice suivant", kbd: "→", cls: "second", fn: indiceSuivant });
       b.push({ id: "bReponse", txt: "Montrer la réponse", kbd: "Entrée", fn: revelerInverse });
     } else {
       if (G.r.coop) b.push({ id: "bE0", txt: "La classe a trouvé", kbd: "C", cls: "vert", fn: function () { basculerGagnant(0); } });
-      else G.scores.forEach(function (s, e) { b.push({ id: "bE" + e, txt: "Équipe " + (e + 1) + " a trouvé", kbd: String(e + 1), cls: "vert", fn: function () { basculerGagnant(e); } }); });
+      else G.scores.forEach(function (s, e) { b.push({ id: "bE" + e, txt: texteEquipe(e), kbd: String(e + 1), cls: "vert", fn: function () { basculerGagnant(e); } }); });
       b.push({ id: "bSuivant", txt: G.i + 1 < G.deck.length ? "Mot suivant" : "Voir le bilan", kbd: "Espace", fn: validerInverse });
     }
     boutons(b);
-    G.gagnants.forEach(function (e) { var x = $("bE" + e); if (x) x.setAttribute("aria-pressed", "true"); });
+    if (G.r.coop) G.gagnants.forEach(function (e) { var x = $("bE" + e); if (x) x.setAttribute("aria-pressed", "true"); });
+    else G.trouve.forEach(function (k, e) { var x = $("bE" + e); if (x) x.setAttribute("aria-pressed", k ? "true" : "false"); });
     majBarre();
+  }
+  function texteEquipe(e) {
+    var k = G.trouve[e];
+    return "Équipe " + (e + 1) + " : " + (k ? "indice " + k + " (" + pluriel(valeurA(k), "pt") + ")" : "pas trouvé");
   }
   function indiceSuivant() { if (G.revele) return; if (G.k < G.clues.length) { G.k++; bip(660, 0.08); dessinerInverse(); } else revelerInverse(); }
   function revelerInverse() { if (G.revele) return; G.revele = true; bip(880, 0.15); dessinerInverse(); }
+  /* coopératif : la classe a trouvé ou non ; équipes : chaque appui avance le numéro d'indice écrit (0 = pas trouvé, 1… indice affiché) */
   function basculerGagnant(e) {
     if (!G.revele || e >= G.scores.length) return;
-    var p = G.gagnants.indexOf(e);
-    if (p >= 0) G.gagnants.splice(p, 1); else G.gagnants.push(e);
-    var x = $("bE" + e); if (x) x.setAttribute("aria-pressed", p >= 0 ? "false" : "true");
+    var x = $("bE" + e);
+    if (G.r.coop) {
+      var p = G.gagnants.indexOf(e);
+      if (p >= 0) G.gagnants.splice(p, 1); else G.gagnants.push(e);
+      if (x) x.setAttribute("aria-pressed", p >= 0 ? "false" : "true");
+      return;
+    }
+    G.trouve[e] = (G.trouve[e] + 1) % (G.k + 1);
+    if (x) { x.innerHTML = texteEquipe(e) + " <kbd>" + (e + 1) + "</kbd>"; x.setAttribute("aria-pressed", G.trouve[e] ? "true" : "false"); }
   }
   function validerInverse() {
     if (!G.revele) return;
-    var v = G.r.coop ? 1 : valeurIndice();
-    G.gagnants.forEach(function (e) { G.scores[e] += v; });
-    G.historique.push({ m: G.m, etat: G.gagnants.length ? "ok" : "rate",
-      detail: G.gagnants.length ? (G.r.coop ? "trouvé" : "trouvé par l'équipe " + G.gagnants.map(function (e) { return e + 1; }).join(", ")) +
-        " à l'indice " + G.k : "pas trouvé (" + pluriel(G.k, "indice") + ")" });
+    var det;
+    if (G.r.coop) {
+      G.gagnants.forEach(function (e) { G.scores[e] += 1; });
+      det = G.gagnants.length ? "trouvé (" + pluriel(G.k, "indice") + " affiché" + (G.k > 1 ? "s" : "") + ")" : "pas trouvé (" + pluriel(G.k, "indice") + ")";
+    } else {
+      var t = [];
+      G.trouve.forEach(function (k, e) { if (k) { G.scores[e] += valeurA(k); t.push("équipe " + (e + 1) + " à l'indice " + k); } });
+      G.gagnants = G.trouve.map(function (k, e) { return k ? e : -1; }).filter(function (e) { return e >= 0; });
+      det = t.length ? "trouvé : " + t.join(", ") : "pas trouvé (" + pluriel(G.k, "indice") + ")";
+    }
+    G.historique.push({ m: G.m, etat: G.gagnants.length ? "ok" : "rate", detail: det });
     if (G.gagnants.length) flash("flash-ok");
     motInverse();
   }
@@ -617,8 +665,8 @@
       return "<li><small>" + esc(c.type) + "</small>" + esc(c.texte) + "</li>";
     }).join("") + "</ol>";
     if (G.fini) {
-      html += '<div class="reponse">' + esc(G.m.mot) + "</div>" + (G.m.rappel ? '<p class="regle">' + esc(G.m.rappel) + "</p>" : "");
       html += '<p class="message ' + classe + '">' + (message || "") + "</p>";
+      html += '<div class="reponse">' + esc(G.m.mot) + "</div>" + (G.m.rappel ? '<p class="regle">' + esc(G.m.rappel) + "</p>" : "");
     } else {
       html += '<p class="valeur">Indice ' + G.k + " sur " + G.clues.length + " · trouvé maintenant : " + pluriel(valeurIndice(), "point") + "</p>" +
         '<form class="saisie" id="fRep" autocomplete="off"><input id="rep" placeholder="Ta réponse" autocapitalize="off" autocorrect="off" spellcheck="false">' +
@@ -760,7 +808,7 @@
     if (!mots.length) { $("msgChoix").textContent = "Choisis au moins un chapitre (ou écris une liste)."; return; }
     memoriser();
     var r = reglages();
-    if (r.formule === "animateur") return lancerAnimateur(r);
+    if (r.formule === "animateur" || r.formule === "face") return lancerAnimateur(r);
     demarrer(mots, r);
   }
 

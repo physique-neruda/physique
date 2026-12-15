@@ -13,7 +13,7 @@
                                         réponses tant qu'elles ne sont pas montrées (formatif : avec)
      direct/{classe}/reponses/{uid}     les réponses de l'élève (écrites par lui seul, séance ouverte)
    ===================================================================== */
-import * as Q from "./direct-commun.js?v=65.25";
+import * as Q from "./direct-commun.js?v=65.26";
 
 const SDK = "https://www.gstatic.com/firebasejs/10.12.2/";
 const $ = id => document.getElementById(id);
@@ -232,7 +232,7 @@ function rendreRythme() {
 /* l'énoncé, les propositions (ou le champ), et la correction si elle est visible */
 function carteQuestion(i, q) {
   const r = reponse(i), ouv = ouverte(i), cor = corrigee(i), s = S.seance;
-  let h = '<div class="d-q">' + typo(q.q) + "</div>";
+  let h = '<div class="d-q">' + typo(q.q) + "</div>" + Q.imageHtml(q, "d-img");
   if (q.choix) {
     const ordre = s.melange && !pilote() ? Q.ordre(q.choix.length, S.et.uid + "|" + s.sid + "|" + i, q.jnsp) : [...q.choix.keys()];
     const pris = q.t === "qcm" && ouv && S.brouillon[i] ? S.brouillon[i] : (r && r.c ? r.c : r && r.j && q.jnsp !== undefined ? [q.jnsp] : []);

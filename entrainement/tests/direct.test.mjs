@@ -64,3 +64,14 @@ test("v65.25 : mot mystère (indices, réponse tolérante, rien de caché qui fu
   assert.equal(pub.mot, undefined); assert.equal(pub.indices.length, 2);
   assert.deepEqual(Q.reponsePropre(q, { x: " pression ", k: 3, t: 5 }), { x: "pression", t: 5, k: 3 });
 });
+
+test("v65.26 : image d'une question (data:image seulement, gardée hors de la réponse)", () => {
+  const img = "data:image/jpeg;base64," + "A".repeat(400);
+  const q = Q.normaliser({ t: "qcu", q: "Que montre le schéma ?", choix: ["a", "b"], b: [0], img, imgId: "0123abcd0123abcd0123" });
+  assert.equal(q.img, img); assert.equal(q.imgId, "0123abcd0123abcd0123");
+  assert.equal(Q.sansReponse(q).img, img);
+  assert.equal(Q.sansReponse(q).imgId, undefined);
+  assert.equal(Q.normaliser({ t: "qcu", q: "x", choix: ["a", "b"], img: "javascript:alert(1)" }).img, undefined);
+  assert.equal(Q.normaliser({ t: "qcu", q: "x", choix: ["a", "b"], img: 'data:image/png;base64,AA" onerror="x' }).img, undefined);
+  assert.match(Q.imageHtml(q), /^<img class="q-img" src="data:image\/jpeg;base64,A+" alt=/);
+});

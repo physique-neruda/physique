@@ -32,8 +32,10 @@
         <small>Un élève tourne le dos à l'écran ; la classe lui fait deviner. Vous validez au clavier ou à la télécommande.</small></span></label>
       <label><input type="radio" name="formule" value="animateur"><span><b>Téléphone de l'animateur</b>
         <small>Par groupes : un élève lit le mot sur un téléphone tenu à plat et le fait deviner, ou (option) le téléphone se pose sur le front et l'inclinaison valide. QR code projeté.</small></span></label>
+      <label><input type="radio" name="formule" value="face"><span><b>Un élève face à la classe</b>
+        <small>Un élève voit le mot sur un téléphone (QR code projeté) et le fait deviner à toute la classe. Celui qui trouve marque 1 point ; le dernier à avoir trouvé devient l'animateur suivant.</small></span></label>
       <label><input type="radio" name="formule" value="inverse"><span><b>Version inversée</b>
-        <small>Les indices s'affichent un par un ; les équipes écrivent la réponse sur ardoise. Moins d'indices, plus de points.</small></span></label>
+        <small>Les indices s'affichent un par un ; chacun écrit en secret sa réponse et le numéro de l'indice, et on lève les ardoises ensemble quand la réponse s'affiche. Plus on trouve tôt, plus on marque.</small></span></label>
     </div>
   </section>
 
@@ -63,7 +65,7 @@
           <option value="8">8 mots</option><option value="10">10 mots</option><option value="15">15 mots</option>
         </select>
       </label>
-      <label data-pour="dos animateur">Durée d'une manche
+      <label data-pour="dos animateur face">Durée d'une manche
         <select id="duree">
           <option value="30">30 s</option><option value="60">1 min</option><option value="90">1 min 30</option>
           <option value="120" selected>2 min</option><option value="180">3 min</option><option value="0">Sans limite</option>
@@ -80,9 +82,12 @@
           <option value="moins1">On passe, et l'équipe perd 1 point</option>
         </select>
       </label>
-      <label class="case" data-pour="dos animateur"><input type="checkbox" id="interdits" checked> Afficher les mots interdits</label>
+      <label class="case" data-pour="dos animateur face"><input type="checkbox" id="interdits" checked> Afficher les mots interdits</label>
       <label class="case" data-pour="animateur"><input type="checkbox" id="front"> Téléphone sur le front, comme le vrai « devine tête » (pencher la tête en avant : trouvé ; en arrière : passer)</label>
       <label class="case"><input type="checkbox" id="son" checked> Sons</label>
+      <p class="note" data-pour="inverse">Ardoise numérique : chaque élève répond sur son téléphone, depuis son espace, et vous voyez les réponses en direct.
+        <a class="bouton second" id="lienDirect" href="../prof/direct.html?source=mots" target="_blank" rel="noopener">Lancer avec Questions en direct</a>
+        <span id="lienDirectNote"></span></p>
     </div>
     <div class="actions">
       <button class="bouton" id="jouer">Jouer</button>
@@ -95,7 +100,7 @@
     <h2>Commandes au tableau</h2>
     <p><b>Dos au tableau</b> : <kbd>→</kbd> ou <kbd>Espace</kbd> trouvé · <kbd>←</kbd> passer · <kbd>T</kbd> mot interdit ·
       <kbd>P</kbd> pause · <kbd>R</kbd> règles. Télécommande : page suivante = trouvé, page précédente = passer.</p>
-    <p><b>Version inversée</b> : <kbd>→</kbd> indice suivant · <kbd>Entrée</kbd> réponse · <kbd>1</kbd> à <kbd>4</kbd> l'équipe a trouvé
+    <p><b>Version inversée</b> : <kbd>→</kbd> indice suivant · <kbd>Entrée</kbd> réponse · <kbd>1</kbd> à <kbd>4</kbd> numéro d'indice écrit par l'équipe (appuyer plusieurs fois)
       (<kbd>C</kbd> en classe entière) · <kbd>Espace</kbd> mot suivant.</p>
   </section>
 </main>

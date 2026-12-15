@@ -78,11 +78,20 @@ export function normaliser(x) {
     if (x.mot) q.mot = String(x.mot).slice(0, 120);
   }
   if (x.expl) q.expl = String(x.expl).slice(0, 4000);
+  if (typeof x.img === "string" && IMG_OK.test(x.img) && x.img.length <= IMG_MAX) q.img = x.img;
+  if (typeof x.imgId === "string" && /^[0-9a-f]{8,64}$/.test(x.imgId)) q.imgId = x.imgId;     // image rangée à part (documents chiffrés)
   return q;
 }
+/* v65.26 : une image par question (photo, schéma), réduite sur l'appareil du professeur. Dans la séance publiée, elle
+   est dans la question (data:image/jpeg…, 1 Mo au plus par document : d'où les plafonds) ; dans les documents chiffrés
+   du professeur (200 ko au plus chacun), elle est rangée dans son propre document et la question ne garde que imgId. */
+export const IMG_MAX = 140000, IMG_TOTAL = 520000;
+const IMG_OK = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
+export const imageHtml = (q, cl) => q && q.img && IMG_OK.test(q.img) ? '<img class="' + (cl || "q-img") + '" src="' + q.img + '" alt="Image de la question">' : "";
 /* ce que l'élève peut voir avant la correction : ni bonnes réponses, ni explication, ni valeur attendue */
 export function sansReponse(q, indices) {
   const r = { t: q.t, q: q.q };
+  if (q.img) r.img = q.img;
   if (q.t === "mot") r.indices = (q.indices || []).slice(0, indices === undefined ? undefined : Math.max(1, indices));
   if (q.choix) r.choix = q.choix.slice();
   if (q.jnsp !== undefined) r.jnsp = q.jnsp;

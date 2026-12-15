@@ -111,3 +111,9 @@ textarea{width:100%;min-height:9rem;font:inherit;font-size:.95rem;border:1px sol
 .listebilan li b{display:inline-block;min-width:12rem}
 .listebilan li.ok b{color:var(--mm-vert)} .listebilan li.passe b{color:var(--mm-orange)} .listebilan li.tabou b{color:var(--mm-alerte)}
 .listebilan li span{color:var(--mm-ardoise)}
+
+/* version inversée, réponse affichée : tout tient sur l'écran avec les boutons des équipes */
+.revele .indices{gap:6px}
+.revele .indices li{font-size:clamp(.95rem,1.8vw,1.4rem);padding:6px 14px}
+.revele .valeur{margin:6px 0 0}
+.revele .reponse{font-size:clamp(2rem,6vw,4.5rem);line-height:1.1}
