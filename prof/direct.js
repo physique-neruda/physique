@@ -26,7 +26,7 @@ import {
   garde, eleves, comptes, esc, reglage, idOpaque, idAleatoire, chiffrerDoc, dechiffrerDoc,
   toast, ouvrirFeuille, fermerFeuille, confirmer, copier, telecharger, csv, afficherSynchro, CLASSES_DE, FIL_DE
 } from "./socle.js?v=65.24";
-import * as Q from "../entrainement/direct-commun.js?v=65.26";
+import * as Q from "../entrainement/direct-commun.js?v=65.27";
 
 const $ = id => document.getElementById(id);
 const SITE = "https://physique-neruda.github.io/physique/";
@@ -42,6 +42,7 @@ const P = {
   seance: null, meta: null, complet: null, reponses: new Map(), comptes: [], abonnements: [],
   prof: [], profLu: false,               // documents direct-prof déchiffrés : {id, sorte, …}
   brouillon: null,                       // questionnaire en préparation {titre, questions, coches, source, fil}
+  groupe: "",                            // v65.27 : groupe de TP visé au lancement ("" : toute la classe)
   source: ["site", "mots", "miens", "fichier", "texte"].includes(PAR.get("source")) ? PAR.get("source") : "site",   // ?source=mots : lien du jeu Mot mystère
   rapideType: "4", vueArchive: null,
   vueEcran: ["question", "tableau", "course", "analyse"].includes(PAR.get("vue")) ? PAR.get("vue") : null,
@@ -54,6 +55,16 @@ function dateFr(ms) { const d = new Date(ms); return d.toLocaleDateString("fr-FR
 const nbFr = x => String(x).replace(".", ",");
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
 function libClasse(c) { return LIB[c] || (R && R.classes && R.classes[c] && R.classes[c].libelle) || c; }
+/* v65.27 : groupes de TP (G1, G2… de la liste des élèves) : une séance peut ne viser qu'un groupe de la classe */
+function groupesDe(c) {
+  const l = R && R.classes && R.classes[c] && Array.isArray(R.classes[c].groupes) ? R.classes[c].groupes.slice() : [];
+  for (const e of (R && R.eleves) || []) if (e.classe === c && e.groupe && !l.includes(e.groupe)) l.push(e.groupe);
+  return l.filter(Boolean).sort((a, b) => a.localeCompare(b, "fr", { numeric: true }));
+}
+const groupeDe = identifiant => { const e = R && R.eleves && R.eleves.find(x => x.id === identifiant); return e ? e.groupe || "" : ""; };
+/* le groupe visé : celui de la séance ouverte, sinon celui choisi en haut de la page */
+const groupeActif = () => P.seance && P.seance.etat === "ouverte" && P.seance.classe === CLASSE ? P.seance.groupe || "" : P.groupe || "";
+const libCible = (c, g) => libClasse(c) + (g ? " · " + g : "");
 /* identifiant → {nom, prenom} de la liste chiffrée */
 function personne(identifiant, prenom) {
   const e = R && R.eleves.find(x => x.id === identifiant);
@@ -131,15 +142,17 @@ async function lancer(quiz, opts) {
   const c = { sorte: "encours", v: 1, classe, sid, titre: quiz.titre || "Questions en direct", mode: opts.mode, formatif: !!opts.formatif,
               melange: opts.melange !== false, fin: opts.fin || 0, fil: quiz.fil || FIL_DE[classe] || "", questions: quiz.questions, debut: maintenant() };
   if (opts.mode === "rythme" && opts.course >= 0) c.course = { n: opts.course };
+  if (P.groupe) c.groupe = P.groupe;
   await nettoyer(classe, sid);
   P.complet = c;
   await ecrireProf(await idEncours(classe), c);
   P.seance = { classe, etat: "ouverte", sid, mode: c.mode, titre: c.titre, formatif: c.formatif, fil: c.fil, cour: 0, phase: "question",
                corrige: false, fin: c.fin, melange: c.mode === "rythme" && c.melange, indice: 1 };
+  if (P.groupe) { P.seance.groupe = P.groupe; P.seance.pour = roster().map(e => e.uid); }
   if (c.course) P.seance.course = { n: c.course.n, eq: repartirEquipes(c.course.n, sid) };
   await publier();
   montrerVue("seance");
-  toast("Séance lancée pour " + libClasse(classe) + ".");
+  toast("Séance lancée pour " + libCible(classe, c.groupe) + ".");
 }
 /* mode course : les élèves de la classe répartis au hasard, à tour de rôle, entre les équipes */
 function repartirEquipes(n, sid) {
@@ -164,7 +177,7 @@ async function nettoyer(classe, garderSid) {
 function archiveDe() {
   const c = P.complet;
   const reps = [...P.reponses.values()].filter(r => r.sid === c.sid).map(r => ({ uid: r.uid, identifiant: r.identifiant || "", prenom: r.prenom || "", r: r.r || {}, fini: r.fini === true, maj: r.maj || 0 }));
-  return { sorte: "archive", v: 1, classe: c.classe, sid: c.sid, titre: c.titre, mode: c.mode, formatif: c.formatif, debut: c.debut, fin: maintenant(),
+  return { sorte: "archive", v: 1, classe: c.classe, groupe: c.groupe || "", sid: c.sid, titre: c.titre, mode: c.mode, formatif: c.formatif, debut: c.debut, fin: maintenant(),
            questions: c.questions, reponses: reps };
 }
 async function fermer(sansMessage) {
@@ -215,7 +228,8 @@ function reponsesSeance() { return P.complet ? [...P.reponses.values()].filter(r
 /* les élèves de la classe (fiches de la base), pour savoir qui n'a pas répondu */
 function roster() {
   const par = new Map();
-  for (const c of P.comptes) if (c.classe === CLASSE && c.actif !== false && !c.invite) par.set(c.uid, { uid: c.uid, identifiant: c.identifiant || "", prenom: c.prenom || "" });
+  const g = groupeActif();
+  for (const c of P.comptes) if (c.classe === CLASSE && c.actif !== false && !c.invite && (!g || groupeDe(c.identifiant) === g)) par.set(c.uid, { uid: c.uid, identifiant: c.identifiant || "", prenom: c.prenom || "" });
   for (const r of reponsesSeance()) if (!par.has(r.uid)) par.set(r.uid, { uid: r.uid, identifiant: r.identifiant || "", prenom: r.prenom || "" });
   return [...par.values()].map(x => Object.assign(x, personne(x.identifiant, x.prenom))).sort((a, b) => a.tri.localeCompare(b.tri, "fr"));
 }
@@ -249,7 +263,7 @@ function rendreSeance() {
   }
   const s = P.seance, c = P.complet;
   let h = '<div class="carte"><h3>' + esc(c.titre) + "</h3><p class=\"aide\" style=\"margin:0\">" + esc(Q.MODES[c.mode]) + " · " + (c.formatif ? "formatif" : "noté")
-    + (c.fin ? " · jusqu'à " + esc(dateFr(c.fin)) : "") + " · " + esc(libClasse(CLASSE)) + "</p></div>";
+    + (c.fin ? " · jusqu'à " + esc(dateFr(c.fin)) : "") + " · " + esc(libCible(CLASSE, c.groupe)) + "</p></div>";
   h += c.mode === "rythme" ? rendreRythme() : rendrePilote();
   h += '<div class="actions"><button class="gros sec" id="ecran2">Écran du vidéoprojecteur ↗</button><button class="gros danger" id="fermer">Fermer la séance</button></div>';
   z.innerHTML = h;
@@ -484,7 +498,7 @@ async function rendrePreparer() {
   h += '<div id="src-zone"><p class="vide">…</p></div></div>';
   h += '<div id="brouillon"></div>';
   h += '<div class="carte" id="carte-rapide"><h3>Question rapide</h3><p class="aide" style="margin-top:0">Rien à préparer : la question se pose à l\'oral ou au tableau, les élèves répondent sur leur téléphone. Les suivantes s\'enchaînent depuis la séance.</p>'
-    + rapideHtml(false) + '<div class="actions"><button class="gros" id="rapide-go">Poser la question à ' + esc(libClasse(CLASSE)) + "</button></div></div>";
+    + rapideHtml(false) + '<div class="actions"><button class="gros" id="rapide-go">Poser la question à ' + esc(libCible(CLASSE, P.groupe)) + "</button></div></div>";
   z.innerHTML = h;
   z.querySelectorAll("[data-src]").forEach(b => b.onclick = () => { P.source = b.dataset.src; rendrePreparer(); });
   brancherRapide();
@@ -500,8 +514,12 @@ async function rendrePreparer() {
         const x = liste[+ev.target.value]; if (!x) return;
         try {
           const ch = await ND.chapitre(fil, x.ch);
-          const qs = Q.depuisSite(ch && ch[x.type]);
+          /* v65.28 : la capacité à revoir passe dans l'explication, la figure devient l'image de la question */
+          const src = (ch && Array.isArray(ch[x.type]) ? ch[x.type] : []).map(y => Object.assign({}, y, { expl: (y.expl || "") + (y.renvoi ? "<br><i>À revoir : " + y.renvoi + "</i>" : "") }));
+          const figs = src.map(y => figureDuSite(y.q));
+          const qs = Q.depuisSite(src.map(y => Object.assign(y, { q: sansFigure(y.q), choix: (y.choix || []).map(sansFigure), expl: sansFigure(y.expl) })));
           if (!qs.length) { toast("Ce chapitre n'a pas de " + x.type + "."); return; }
+          if (qs.length === src.length && figs.some(Boolean)) { toast("Préparation des figures…"); await imagesDuSite(qs, figs, fil); }
           nouveauBrouillon({ titre: (ch.etiquette ? ch.etiquette + " — " : "") + (x.type === "bilan" ? "Bilan" : "Prérequis") + " · " + ch.titre, questions: qs, fil, source: "site" });
         } catch (e) { toast("Questionnaire illisible : " + e.message); }
       };
@@ -564,6 +582,26 @@ async function rendrePreparer() {
   }
   rendreBrouillon();
 }
+/* v65.28 : figures des bilans et prérequis du site (<img data-nrd-src="media/…">, chiffrées sur le site) */
+const FIG_SITE = /<img\b[^>]*?(?:data-nrd-src|src)=["'](media\/[A-Za-z0-9_./-]+)["'][^>]*>/i;
+function figureDuSite(html) { const m = FIG_SITE.exec(String(html || "")); return m && m[1].indexOf("..") < 0 ? m[1] : ""; }
+function sansFigure(html) { return String(html || "").replace(/(<br\s*\/?>\s*)*<img\b[^>]*>/gi, "").trim(); }
+const lireDataUrl = b => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ko(r.error); r.readAsDataURL(b); });
+async function imagesDuSite(qs, figs, fil) {
+  let total = 0, manque = 0;
+  for (let i = 0; i < qs.length; i++) {
+    if (!figs[i] || qs[i].img) continue;
+    try {
+      const b = await ND.imageBlob(figs[i], fil);
+      /* un schéma PNG léger reste en PNG (traits nets) ; sinon réduit en JPEG comme une photo */
+      let u = /^image\/png$/.test(b.type) && b.size <= 45000 ? await lireDataUrl(b) : await reduireImage(b);
+      if (!/^data:image\/(jpeg|png|webp);base64,/.test(u)) u = await reduireImage(b);
+      if (total + u.length > Q.IMG_TOTAL) { manque++; continue; }
+      qs[i].img = u; total += u.length;
+    } catch (e) { console.warn("figure", figs[i], e); manque++; }
+  }
+  if (manque) toast(manque + " figure(s) non reprise(s) (illisible ou séance trop lourde).");
+}
 /* une image réduite pour tenir dans la séance : 900 px au plus, JPEG, qualité baissée jusqu'à passer sous IMG_MAX */
 async function reduireImage(f) {
   if (!/^image\//.test(f.type)) throw new Error("ce n'est pas une image");
@@ -606,7 +644,7 @@ function rendreBrouillon() {
     + (b.source === "miens" ? '<button class="gros danger" id="b-suppr">Supprimer ce questionnaire</button>' : "") + "</div>";
   h += "</div>";
   const m = reglage("direct.mode2") || "rythme", f = reglage("direct.formatif") !== "non", mel = reglage("direct.melange") !== "non";
-  h += '<div class="carte"><h3>3. Lancer pour ' + esc(libClasse(CLASSE)) + "</h3>"
+  h += '<div class="carte"><h3>3. Lancer pour ' + esc(libCible(CLASSE, P.groupe)) + "</h3>"
     + '<div class="ligne-opt"><label><input type="radio" name="mode" value="rythme"' + (m === "rythme" ? " checked" : "") + "> <b>Les élèves avancent seuls</b>&nbsp;(à leur rythme)</label>"
     + '<label><input type="radio" name="mode" value="pilote"' + (m === "pilote" ? " checked" : "") + "> Vous faites avancer la classe, question par question</label></div>"
     + '<div class="ligne-opt"><label><input type="radio" name="form" value="oui"' + (f ? " checked" : "") + "> Formatif (correction tout de suite)</label>"
@@ -681,7 +719,7 @@ async function rendrePassees() {
   z.innerHTML = '<div class="carte">' + arch.map(a => {
     const notes = a.reponses.map(r => Q.score(a.questions, propresDe(a, r)).sur20).filter(x => x !== null);
     const moy = notes.length ? Math.round(notes.reduce((s, x) => s + x, 0) / notes.length * 10) / 10 : null;
-    return '<div class="arch" data-arch="' + esc(a.id) + '"><span><b>' + esc(a.titre) + "</b><small>" + esc(dateFr(a.debut)) + " · " + esc(Q.MODES[a.mode] || a.mode) + " · " + a.reponses.length + " élève" + (a.reponses.length > 1 ? "s" : "")
+    return '<div class="arch" data-arch="' + esc(a.id) + '"><span><b>' + esc(a.titre) + "</b><small>" + esc(dateFr(a.debut)) + (a.groupe ? " · " + esc(a.groupe) : "") + " · " + esc(Q.MODES[a.mode] || a.mode) + " · " + a.reponses.length + " élève" + (a.reponses.length > 1 ? "s" : "")
       + (moy !== null ? " · moyenne " + nbFr(moy) + "/20" : "") + "</small></span><span>›</span></div>";
   }).join("") + "</div>";
   z.querySelectorAll("[data-arch]").forEach(el => el.onclick = () => { P.vueArchive = el.dataset.arch; rendrePassees(); });
@@ -694,7 +732,7 @@ function propresDe(a, r) {
 function lignesArchive(a) {
   const qs = a.questions.map(q => Q.normaliser(q) || { t: "libre", q: "" });
   const par = new Map(a.reponses.map(r => [r.identifiant || r.uid, r]));
-  const classe = (R && R.eleves || []).filter(e => e.classe === a.classe);
+  const classe = (R && R.eleves || []).filter(e => e.classe === a.classe && (!a.groupe || e.groupe === a.groupe));
   const lignes = classe.map(e => ({ e: personne(e.id, e.prenom), r: par.get(e.id) || null, id: e.id }));
   for (const r of a.reponses) if (!classe.some(e => e.id === r.identifiant)) lignes.push({ e: personne(r.identifiant, r.prenom), r, id: r.identifiant });
   lignes.sort((x, y) => x.e.tri.localeCompare(y.e.tri, "fr"));
@@ -704,7 +742,7 @@ function rendreArchive(z, a) {
   if (!a) { P.vueArchive = null; rendrePassees(); return; }
   const { qs, lignes } = lignesArchive(a);
   let h = '<button class="mini" id="a-retour">← Toutes les séances</button><div class="carte" style="margin-top:10px"><h3>' + esc(a.titre) + '</h3><p class="aide" style="margin:0">' + esc(dateFr(a.debut))
-    + " · " + esc(Q.MODES[a.mode] || a.mode) + " · " + (a.formatif ? "formatif" : "noté") + " · " + esc(libClasse(a.classe)) + "</p>";
+    + " · " + esc(Q.MODES[a.mode] || a.mode) + " · " + (a.formatif ? "formatif" : "noté") + " · " + esc(libCible(a.classe, a.groupe)) + "</p>";
   const parQ = qs.map((q, i) => { let ok = 0, tot = 0; for (const l of lignes) { if (!l.r) continue; const x = Q.reponsePropre(q, (l.r.r || {})[String(i)]); if (x) { tot++; if (Q.juste(q, x)) ok++; } } return Q.connue(q) && tot ? pct(ok, tot) + "%" : ""; });
   h += '<div class="grille-r tab"><table><thead><tr><th>Élève</th>' + qs.map((q, i) => '<th class="c" title="' + esc(Q.sansBalises(q.q).slice(0, 120)) + '">' + (i + 1) + "</th>").join("") + '<th class="c">/20</th></tr>'
     + '<tr><th style="font-weight:500;color:var(--gris)">Réussite</th>' + parQ.map(x => '<th class="c" style="font-weight:500">' + x + "</th>").join("") + "<th></th></tr></thead><tbody>";
@@ -756,7 +794,7 @@ function rendreEcran() {
   const complet = P.complet && P.complet.sid === s.sid && s.mode !== "rapide";
   const vue = complet ? (P.vueEcran === "course" && !s.course ? "question" : P.vueEcran || (s.course ? "course" : "question")) : "question";
   const noms = reglage("direct.ecranNoms") !== "non";
-  const barre = extra => '<div class="ec-bas"><span>' + esc(libClasse(CLASSE)) + '</span><span class="ec-b">'
+  const barre = extra => '<div class="ec-bas"><span>' + esc(libCible(CLASSE, s.groupe)) + '</span><span class="ec-b">'
     + (complet ? [["question", "Question"], ["tableau", "Tableau"], ["analyse", "Correction"]].concat(s.course ? [["course", "Course"]] : []).map(([v, t]) => '<button type="button" data-vue="' + v + '"' + (v === vue ? ' class="on"' : "") + ">" + t + "</button>").join("") : "")
     + (extra || "") + '<button type="button" id="plein">Plein écran</button></span></div></div>';
   if (vue === "analyse") {
@@ -905,6 +943,14 @@ function montrerVue(v) {
 document.querySelectorAll("nav.bas button").forEach(b => b.addEventListener("click", () => montrerVue(b.dataset.v)));
 $("ouvrir-ecran").onclick = () => window.open("direct.html?ecran=" + encodeURIComponent(CLASSE), "ecran-direct");
 
+/* la liste des groupes de TP de la classe (cachée s'il n'y en a pas au moins deux) */
+function choisirGroupes(c) {
+  const gs = groupesDe(c), sel = $("groupe");
+  P.groupe = gs.includes(reglage("direct.groupe." + c)) ? reglage("direct.groupe." + c) : "";
+  sel.innerHTML = '<option value="">Toute la classe</option>' + gs.map(g => '<option value="' + esc(g) + '"' + (g === P.groupe ? " selected" : "") + ">Groupe " + esc(g) + "</option>").join("");
+  sel.hidden = gs.length < 2;
+  if (gs.length < 2) P.groupe = "";
+}
 garde($("verrou")).then(async () => {
   /* v65.24 : la liste des élèves et les comptes se lisent en même temps (et, pour l'écran, pendant que la séance arrive) */
   const listes = Promise.all([
@@ -925,7 +971,12 @@ garde($("verrou")).then(async () => {
   else {
     $("contenu").hidden = false; $("nav").hidden = false;
     $("classe").innerHTML = classes.map(x => '<option value="' + esc(x) + '"' + (x === c ? " selected" : "") + ">" + esc(libClasse(x)) + "</option>").join("");
-    $("classe").onchange = ev => { P.brouillon = null; P.vueArchive = null; suivreClasse(ev.target.value).then(() => { if ($("v-preparer").classList.contains("on")) rendrePreparer(); }); };
+    $("classe").onchange = ev => { P.brouillon = null; P.vueArchive = null; choisirGroupes(ev.target.value); suivreClasse(ev.target.value).then(() => { if ($("v-preparer").classList.contains("on")) rendrePreparer(); }); };
+    $("groupe").onchange = ev => {
+      P.groupe = ev.target.value; reglage("direct.groupe." + CLASSE, P.groupe);
+      rendreTout(); if ($("v-preparer").classList.contains("on")) rendrePreparer();
+    };
+    choisirGroupes(c);
   }
   await suivreClasse(c);
   if (!ECRAN && PAR.get("source")) montrerVue("preparer");

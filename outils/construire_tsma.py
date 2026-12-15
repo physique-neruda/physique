@@ -301,6 +301,14 @@ def construire(racine, sortie):
         nettoyer(data)
         from ids_cartes import conserver          # v64 : chaque carte garde son identifiant
         conserver(f'{sortie}/qcm-bts-tsma-{ch}.js', data)
+        # v65.28 : bilan et prérequis écrits par capacité (données qgen, figures media/) : gardés tels quels
+        cible = f'{sortie}/qcm-bts-tsma-{ch}.js'
+        if os.path.exists(cible):
+            vieux = open(cible, encoding='utf-8').read(); m = 'window.CHAPITRE = '
+            if m in vieux and 'refaits par capacité' in vieux[:vieux.index(m)]:
+                ancien = json.loads(vieux[vieux.index(m) + len(m): vieux.rindex('}') + 1])
+                data['bilan'], data['prerequis'] = ancien.get('bilan') or data['bilan'], ancien.get('prerequis') or data['prerequis']
+                entete += "/* v65.28 : bilan et prérequis refaits par capacité, gardés (données qgen de la collection). */\n"
         js = entete + 'window.CHAPITRE = ' + json.dumps(data, ensure_ascii=False, indent=1) + ';\n'
         open(f'{sortie}/qcm-bts-tsma-{ch}.js', 'w').write(js)
         resume.append((ch, len(prereq), len(bilan), len(cartes)))

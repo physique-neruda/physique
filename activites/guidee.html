@@ -37,6 +37,11 @@ body.guidee{margin:0;background:var(--papier);color:var(--encre);font-family:var
 .g-postes{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:8px 0 16px}
 .g-poste{font:inherit;font-weight:600;font-size:1.05rem;padding:11px 0;border-radius:10px;border:1px solid var(--trait);background:var(--papier);color:var(--encre);cursor:pointer}
 .g-poste.on{background:var(--signal);border-color:var(--signal);color:#fff}
+.g-groupe{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.g-membre{display:inline-flex;align-items:center;gap:4px;background:var(--signal-doux);border-radius:999px;padding:4px 6px 4px 12px;font-weight:600}
+.g-membre button{font:inherit;border:0;background:none;color:var(--encre);cursor:pointer;font-size:1.1rem;line-height:1;padding:0 4px}
+.g-ajout{display:flex;gap:8px;margin:6px 0 14px}.g-ajout input{flex:1;min-width:0;font:inherit;padding:9px 10px;border:1px solid var(--trait);border-radius:9px}
+.g-ajout button{font:inherit;font-weight:600;padding:9px 14px;border-radius:9px;border:1px solid var(--signal);background:var(--papier);color:var(--signal);cursor:pointer}
 /* parties et fil des étapes */
 .g-parties{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:thin}
 .g-partie{flex:none;font:inherit;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 11px;border-radius:10px;
@@ -148,7 +153,7 @@ input.manque,.g-q.manque{border-color:var(--orange)!important;box-shadow:0 0 0 3
 <script type="module">
   import("../entrainement/compte.js?v=65").catch(function (e) { console.warn("Compte indisponible :", e && e.message); });
 </script>
-<script type="module" src="guidee.js?v=6521"></script>
+<script type="module" src="guidee.js?v=6528"></script>
 <script>/* bouton-retour v1 */(function(a){if(!a)return;a.addEventListener('click',function(e){try{var r=document.referrer;if(r&&new URL(r).origin===location.origin&&!/\/animations\//.test(new URL(r).pathname)&&history.length>1){e.preventDefault();history.back();}}catch(x){}});})(document.querySelector('a.retour,#retourSite'));</script>
 </body>
 </html>

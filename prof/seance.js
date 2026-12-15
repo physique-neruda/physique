@@ -21,6 +21,10 @@
    Le contenu (étapes, visas) vient du fichier de l'activité, activites/<filière>.<activité>.js, chiffré avec la
    clé de la filière. Ce que l'élève ne doit pas voir (listes du professeur, schémas corrigés, critères et motifs
    des visas) vient de l'espace enseignant : donnees/visas_guidees.json. Rien de l'énoncé n'est en clair ici.
+   v65.28 : UN SEUL PC PAR GROUPE. L'élève connecté déclare ses camarades (champ groupe de son avancement : leurs
+   identifiants du site, règles v11). Chacun d'eux, s'il n'a pas d'avancement à lui, est suivi ici avec l'avancement
+   du PC (entrée « avec » dans SUIVIS, construite par equipes()) : même étape, même demande de visa ; le visa, le
+   renvoi, le déblocage et le poste s'écrivent pour toute l'équipe, et les critères d'Évaluer pour chacun.
    ===================================================================== */
 import {
   db, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot, writeBatch, getDocs, updateDoc, deleteField, FieldPath,
@@ -75,7 +79,7 @@ const CACHE = new Map();                   // fichier -> Promise({CONTENU, IMGS}
 
 function contexte(a) {
   return { a, id: a.id, sid: classe + "--" + a.id, CONTENU: null, IMGS: {}, erreur: "", chargement: null,
-    SEANCE: null, seanceLue: false, SUIVIS: new Map(), VISAS: new Map(), suivie: false,
+    SEANCE: null, seanceLue: false, SUIVIS: new Map(), BRUTS: new Map(), EQUIPE: new Map(), INCONNUS: new Map(), VISAS: new Map(), suivie: false,
     GRILLE: null, SAISIES: new Map(), HID: new Map(), saisiesPretes: false,
     abonnements: [], abonnementsGrille: [], secoursEnCours: false };
 }
@@ -152,6 +156,37 @@ function roster() {
   for (const uid of K.SUIVIS.keys()) uids.add(uid);
   return [...uids].map(eleveDe).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
 }
+/* v65.28 : un seul PC par groupe. Les identifiants déclarés par l'élève du PC (champ groupe) deviennent des élèves
+   suivis avec l'avancement du PC ; un camarade qui a son propre avancement garde le sien. */
+const normIdent = t => String(t || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, "");
+function annuaire() {
+  const m = new Map(), prenoms = new Map();
+  for (const c of COMPTES) {
+    if (c.classe !== classe || c.invite || c.depannage || !c.uid) continue;
+    if (c.identifiant) m.set(normIdent(c.identifiant), c.uid);
+    const e = R ? R.eleves.find(x => x.id === c.identifiant) : null, p = normIdent(e ? e.prenom : c.prenom);
+    if (p) prenoms.set(p, prenoms.has(p) ? null : c.uid);           // un prénom seul, s'il est unique dans la classe
+  }
+  for (const [p, u] of prenoms) if (u && !m.has(p)) m.set(p, u);
+  return m;
+}
+function equipes(k) {
+  k.SUIVIS = new Map(k.BRUTS); k.EQUIPE = new Map(); k.INCONNUS = new Map();
+  const an = annuaire();
+  for (const [uid, s] of k.BRUTS) {
+    if (!Array.isArray(s.groupe) || !s.groupe.length) continue;
+    const eq = [uid], inconnus = [];
+    for (const id of s.groupe.slice(0, 5)) {
+      const m = an.get(normIdent(id));
+      if (!m) { inconnus.push(String(id)); continue; }
+      if (m === uid || eq.includes(m) || k.BRUTS.has(m) || k.EQUIPE.has(m)) continue;
+      eq.push(m); k.SUIVIS.set(m, Object.assign({}, s, { uid: m, avec: uid, groupe: [] }));
+    }
+    if (inconnus.length) k.INCONNUS.set(uid, inconnus);
+    if (eq.length > 1) eq.forEach(u => k.EQUIPE.set(u, eq));
+  }
+}
+const equipe = uid => (K.EQUIPE.get(uid) || [uid]).slice();
 const posteDe = uid => { const v = K.VISAS.get(uid), s = K.SUIVIS.get(uid); return (v && v.poste) || (s && s.poste) || 0; };
 const groupeUnique = () => !!(K.CONTENU && K.CONTENU.groupeUnique);
 
@@ -180,7 +215,7 @@ function suivre(k) {
   if (k.suivie) return;
   k.suivie = true;
   k.abonnements.push(onSnapshot(collection(db, "seances", k.sid, "eleves"), snap => {
-    k.SUIVIS.clear(); snap.docs.forEach(d => k.SUIVIS.set(d.id, d.data())); rendre();
+    k.BRUTS.clear(); snap.docs.forEach(d => k.BRUTS.set(d.id, d.data())); equipes(k); rendre();
   }, e => console.warn("suivi illisible", e && e.code)));
   k.abonnements.push(onSnapshot(collection(db, "seances", k.sid, "visas"), snap => {
     k.VISAS.clear(); snap.docs.forEach(d => k.VISAS.set(d.id, d.data())); rendre();
@@ -345,7 +380,7 @@ function demandes() {
   for (const [uid] of K.SUIVIS) {
     const st = etatEleve(uid);
     if (!st.demande) continue;
-    const p = posteDe(uid), cle = (p ? "p" + p : "u" + uid) + "|" + st.demande.visa;
+    const p = posteDe(uid), cle = (p ? "p" + p : "u" + (st.s.avec || uid)) + "|" + st.demande.visa;
     if (!groupes.has(cle)) groupes.set(cle, { cle, poste: p, visa: st.demande.visa, uids: [], t: st.demande.t });
     const g = groupes.get(cle); g.uids.push(uid); g.t = Math.min(g.t, st.demande.t || maintenant());
   }
@@ -363,7 +398,8 @@ function membresDe(g) {
   // ceux qui ont demandé, puis les autres élèves du même poste arrêtés à la même étape de visa
   const et = etapes().find(e => e.visa === g.visa);
   const autres = g.poste ? [...K.SUIVIS.keys()].filter(u => !g.uids.includes(u) && posteDe(u) === g.poste && et && K.SUIVIS.get(u).pos === et.id && !visaOk(u, g.visa)) : [];
-  return g.uids.concat(autres);
+  const eq = g.uids.flatMap(u => equipe(u)).filter(u => !visaOk(u, g.visa));        // v65.28 : toute l'équipe du PC
+  return [...new Set(g.uids.concat(autres, eq))];
 }
 /* « Poste 3 », ou, pour une activité à groupe unique, les prénoms du groupe */
 function libGroupe(g) {
@@ -443,9 +479,11 @@ function suiviDe() {
       const cls = st.demande ? "visa" : st.fini ? "fini" : (st.bloque ? "alerte" : "");
       const fl = (st.demande ? '<span class="fl" title="visa demandé">✋</span>' : "") + (st.bloque ? '<span class="fl" title="même étape depuis longtemps">⏱</span>' : "")
         + (st.a3 ? `<span class="fl" title="aide 3 ouverte">🛟${st.a3 > 1 ? st.a3 : ""}</span>` : "") + (st.maint ? '<span class="fl" title="mesure maintenue">⚑</span>' : "")
-        + (st.inactif ? '<span class="fl" title="plus de nouvelles depuis 6 min">💤</span>' : "");
+        + (st.inactif ? '<span class="fl" title="plus de nouvelles depuis 6 min">💤</span>' : "")
+        + (K.EQUIPE.has(el.uid) ? `<span class="fl" title="un seul PC pour ${K.EQUIPE.get(el.uid).length} élèves">👥</span>` : "");
       return `<button type="button" class="el ${cls}" data-el="${esc(el.uid)}" data-k="${esc(K.id)}"><img src="${el.photo}" alt=""><span class="i"><b>${esc(el.court)}${fl}</b>
         <span class="e">${st.fini ? "terminé" : esc(st.et ? (partie(st.et.partie) || {}).court + (st.et.type === "visa" ? " · visa " + st.et.visa : st.et.q ? " · " + st.et.q : st.et.type === "texte" ? " · conclusion" : "") : "—")}</span>
+        ${st.s.avec ? `<span class="d">sur le PC de ${esc(eleveDe(st.s.avec).court)}</span>` : ""}
         <span class="d">${st.fini ? st.faits + " étapes" : depuis(st.x.t0) + (st.aides ? " · " + st.aides + " aide" + (st.aides > 1 ? "s" : "") : "") + (st.x.n ? " · " + st.x.n + " essai" + (st.x.n > 1 ? "s" : "") : "")}</span>
         <span class="barre-prog"><i style="width:${Math.round(100 * st.faits / st.total)}%"></i></span></span></button>`;
     }).join("") + "</div></div>";
@@ -706,10 +744,15 @@ function resumeReponse(et, x) {
 function rendreFeuilleEleve(f, fo) {
   const k = K, el = eleveDe(fo.uid), st = etatEleve(fo.uid);
   let h = `<div class="tete"><img src="${el.photo}" alt=""><div class="qui"><b>${esc(el.nom)}</b><div class="sous">${ouverts().length > 1 ? esc(K.a.court) + " · " : ""}${posteDe(fo.uid) && !groupeUnique() ? "poste " + posteDe(fo.uid) + " · " : ""}${st.absent ? "pas encore connecté à l'activité" : st.faits + "/" + st.total + " étapes"}${st.pen ? " · pénalité des aides " + String(st.pen).replace(".", ",") + " pt" : ""}</div></div></div>`;
+  if (!st.absent && K.EQUIPE.has(fo.uid)) {
+    const lead = st.s.avec || fo.uid;
+    h += `<p class="aide" style="margin:6px 0">👥 Un seul PC pour ${equipe(fo.uid).map(u => esc(eleveDe(u).court)).join(", ")}${st.s.avec ? " — c'est le compte de " + esc(eleveDe(lead).court) + " qui avance" : ""}. Visa, déblocage et poste valent pour tous.</p>`;
+  }
+  if (!st.absent && K.INCONNUS.has(st.s.avec || fo.uid)) h += `<p class="aide" style="margin:6px 0;color:var(--orange,#b45309)">Identifiant${K.INCONNUS.get(st.s.avec || fo.uid).length > 1 ? "s" : ""} non reconnu${K.INCONNUS.get(st.s.avec || fo.uid).length > 1 ? "s" : ""} dans la classe : ${K.INCONNUS.get(st.s.avec || fo.uid).map(esc).join(", ")} (l'élève du PC peut le corriger en touchant son prénom en haut de la page).</p>`;
   if (!st.absent) {
     h += `<div class="sect">En ce moment</div><p>${st.fini ? "Activité terminée." : esc(libEtape(st.et)) + " — depuis " + depuis(st.x.t0) + (st.x.n ? ", " + st.x.n + " essai" + (st.x.n > 1 ? "s" : "") : "") + (st.x.a ? ", aide " + st.x.a + " ouverte" : "")}</p>`;
     if (!st.fini && st.et) {
-      h += st.et.type === "visa" ? `<button class="gros" type="button" id="e-visa">Accorder le visa ${esc(st.et.visa)} à cet élève</button>`
+      h += st.et.type === "visa" ? `<button class="gros" type="button" id="e-visa">Accorder le visa ${esc(st.et.visa)} à ${equipe(fo.uid).length > 1 ? "toute l'équipe du PC" : "cet élève"}</button>`
         : `<button class="gros sec" type="button" id="e-debloquer">Débloquer cette étape (elle compte comme faite)</button>`;
     }
     if (!groupeUnique()) h += `<label class="lab" for="e-poste">Poste</label><select class="champ-texte" id="e-poste">${Array.from({ length: 13 }, (_, n) => `<option value="${n}"${posteDe(fo.uid) === n ? " selected" : ""}>${n ? "Poste " + n : "Sans poste"}</option>`).join("")}</select>`;
@@ -727,10 +770,10 @@ function rendreFeuilleEleve(f, fo) {
   h += '<button type="button" class="gros sec" id="fermer" style="margin-top:12px">Fermer</button>';
   f.innerHTML = h;
   f.querySelector("#fermer").onclick = fermerFeuille;
-  const v = f.querySelector("#e-visa"); if (v) v.onclick = async () => { await avec(k, () => accorder([fo.uid], st.et.visa)); toast("Visa accordé"); };
+  const v = f.querySelector("#e-visa"); if (v) v.onclick = async () => { await avec(k, () => accorder(equipe(fo.uid), st.et.visa)); toast("Visa accordé"); };
   const d = f.querySelector("#e-debloquer"); if (d) d.onclick = () => { feuilleOuverte = null; confirmer("L'étape « " + st.et.titre + " » sera comptée comme faite pour cet élève, qui passe à la suivante.",
-    async () => { await avec(k, () => debloquer(fo.uid, st.et.id)); toast("Étape débloquée"); ouvrirEleve(k.id, fo.uid); }, { titre: "Débloquer l'étape", libelle: "Débloquer", danger: false, retour: () => ouvrirEleve(k.id, fo.uid) }); };
-  const p = f.querySelector("#e-poste"); if (p) p.onchange = async () => { await avec(k, () => changerPoste(fo.uid, Number(p.value))); toast("Poste changé"); };
+    async () => { await avec(k, () => Promise.all(equipe(fo.uid).map(u => debloquer(u, st.et.id)))); toast("Étape débloquée"); ouvrirEleve(k.id, fo.uid); }, { titre: "Débloquer l'étape", libelle: "Débloquer", danger: false, retour: () => ouvrirEleve(k.id, fo.uid) }); };
+  const p = f.querySelector("#e-poste"); if (p) p.onchange = async () => { await avec(k, () => Promise.all(equipe(fo.uid).map(u => changerPoste(u, Number(p.value))))); toast("Poste changé"); };
 }
 
 // ------------------------------------------------------------------ feuille : les réponses de la classe à une étape
@@ -745,7 +788,7 @@ function rendreFeuilleReponses(f, fo) {
       h += `<div class="sect">${esc(q.texte)}</div>` + q.choix.map((c, j) => `<div class="lig"><span>${et.type === "exo" && j === q.bonne ? "✓ " : ""}${esc(c)}</span><b>${nb[j]}</b></div>`).join("");
     });
   }
-  h += '<div class="sect">Par élève</div><div class="reps">' + (lignes.map(o => `<div class="rep"><b>${esc(o.el.court)}${posteDe(o.el.uid) && !groupeUnique() ? " · poste " + posteDe(o.el.uid) : ""}${o.x.ok ? "" : " · en cours"}</b>${resumeReponse(et, o.x) || "—"}</div>`).join("") || '<p class="vide">Personne n\'est encore passé par cette étape.</p>') + "</div>";
+  h += '<div class="sect">Par élève</div><div class="reps">' + (lignes.map(o => `<div class="rep"><b>${esc(o.el.court)}${posteDe(o.el.uid) && !groupeUnique() ? " · poste " + posteDe(o.el.uid) : ""}${K.SUIVIS.get(o.el.uid).avec ? " · PC de " + esc(eleveDe(K.SUIVIS.get(o.el.uid).avec).court) : ""}${o.x.ok ? "" : " · en cours"}</b>${resumeReponse(et, o.x) || "—"}</div>`).join("") || '<p class="vide">Personne n\'est encore passé par cette étape.</p>') + "</div>";
   h += '<button type="button" class="gros sec" id="fermer" style="margin-top:12px">Fermer</button>';
   f.innerHTML = h;
   f.querySelector("#fermer").onclick = fermerFeuille;
@@ -905,7 +948,7 @@ garde($("verrou")).then(async () => {
   abonnerClasse(); remplirSelects(); choisir(actId);
 });
 window.__SEANCE = {
-  get SUIVIS() { return K.SUIVIS; }, get VISAS() { return K.VISAS; }, get SEANCE() { return K.SEANCE; }, get GRILLE() { return K.GRILLE; },
+  get SUIVIS() { return K.SUIVIS; }, get EQUIPE() { return K.EQUIPE; }, get INCONNUS() { return K.INCONNUS; }, get VISAS() { return K.VISAS; }, get SEANCE() { return K.SEANCE; }, get GRILLE() { return K.GRILLE; },
   get SAISIES() { return K.SAISIES; }, get K() { return K; }, CTX, demandes: () => toutesDemandes(), accorder, refuser,
   codeSecours, empreinte, rendre, choisir
 };

@@ -469,3 +469,23 @@ Un `id` déjà publié en fichier est refusé. Tests : `node --test entrainement
   l'image, partagé si la même image revient) et la question ne garde que `imgId`. Aucune règle Firestore à changer.
 - Avec le lien du jeu Mot mystère (`?source=mots&fil=…&ch=…`, ajouté par le fil du jeu) : Préparer s'ouvre directement
   sur la source « Mot mystère », la bonne classe et les chapitres cochés.
+
+### v65.27 — Questions en direct : groupes de TP
+
+- À côté du choix de la classe, un menu **Groupe** apparaît dès que la classe a au moins deux groupes dans la liste des élèves (ET1 G1/G2, 1STI2D…) : « Toute la classe » ou « Groupe G1 », « Groupe G2 »… Le choix est mémorisé par classe.
+- Une séance lancée pour un groupe ne compte que ses élèves (« / 15 élèves »), au tableau des réponses, en course, au vidéoprojecteur (« BTS ET 1 · G2 ») et dans les séances passées (CSV, copie Pronote).
+- La séance porte `groupe` et `pour` (uid des élèves du groupe) ; un élève d'un autre groupe voit « Le questionnaire en cours est pour le groupe G2 » et le bandeau de l'accueil ne s'affiche pas pour lui. Pas de changement de règles Firestore.
+
+### v65.28 — Questions en direct : figures des bilans et prérequis du site
+
+- Préparer › « Bilans du site » : la figure d'une question (schéma chiffré `media/<filière>/<ch>-<Nom>.png`) est déchiffrée sur l'appareil du professeur et devient l'**image de la question** (`img`) : elle s'affiche sur les téléphones, sur la page prof et au vidéoprojecteur. Un schéma PNG léger (≤ 45 ko) reste en PNG (traits nets) ; sinon il est réduit en JPEG comme une photo. Au-delà de 520 ko d'images pour la séance, les figures suivantes ne sont pas reprises (un message le dit).
+- La balise `<img>` est retirée de l'énoncé, des propositions et de l'explication ; la capacité à revoir (`renvoi`, « § 3 · … ») est ajoutée à l'explication (« À revoir : … »), visible à la correction.
+- `commun/donnees.js` exporte `imageBlob(chemin, filière)` (l'image déchiffrée, en Blob). Pas de changement de règles Firestore.
+
+### v65.28 — Activités guidées : un seul PC par groupe (règles v11)
+
+- **Côté élève** (`activites/guidee.html`) : un seul élève du groupe se connecte sur le PC. À l'accueil, sous le choix du poste, « Vous êtes plusieurs sur ce PC ? » : il ajoute chaque camarade par son **identifiant du site** (`paul.c`, majuscules et accents sans importance ; 5 au plus). En haut de la page : « Noa + 2 · poste 3 », et un bandeau « Sur ce PC : … ». Toucher le prénom rouvre l'accueil (changer de poste, ajouter ou retirer un camarade, bouton « Reprendre ») : l'avancement est conservé.
+- **Côté professeur** (`prof/seance.js`) : chaque camarade sans avancement à lui est suivi avec l'avancement du PC (« sur le PC de Noa », 👥 sur la tuile) : même étape, même demande de visa (une seule carte, avec les photos de tous). Le visa, « À reprendre », le déblocage d'une étape et le poste s'écrivent pour **toute l'équipe** ; les critères d'Évaluer se cochent pour chacun. Un identifiant inconnu dans la classe est signalé en orange dans la fiche de l'élève. Un prénom seul est accepté s'il est unique dans la classe.
+- Un camarade qui ouvre ensuite l'activité sur un autre appareil avec son compte garde **son propre** avancement (il retrouve les visas déjà accordés au groupe).
+- **Base** : champ `groupe` (liste d'identifiants) dans `seances/{s}/eleves/{uid}` → **règles v11** (`NE_PAS_PUBLIER\firestore_v11.rules`, = v10 + ce champ). Sans elles, la page élève renvoie l'avancement sans le groupe (rien n'est bloqué) et prévient « préviens le professeur ».
+- Essais : règles v10/v11 dans l'émulateur (5 cas chacune) ; page élève dans Chrome (9 vérifications, avec et sans v11) ; logique de la page prof hors navigateur (10 vérifications).

@@ -316,7 +316,8 @@ export function seancePropre(d) {
     formatif: d.formatif === true, fil: String(d.fil || "").replace(/[^a-z0-9-]/g, ""),
     cour: Number.isInteger(d.cour) ? d.cour : 0, phase: ["question", "resultats", "correction"].includes(d.phase) ? d.phase : "question",
     corrige: d.corrige === true, fin: typeof d.fin === "number" ? d.fin : 0, maj: typeof d.maj === "number" ? d.maj : 0,
-    melange: d.melange !== false, nb: Number.isInteger(d.nb) ? d.nb : 0
+    melange: d.melange !== false, nb: Number.isInteger(d.nb) ? d.nb : 0,
+    groupe: String(d.groupe || "").slice(0, 20), pour: Array.isArray(d.pour) ? d.pour.map(String).slice(0, 300) : null   // v65.27 : un seul groupe de TP
   };
   s.questions = (Array.isArray(d.questions) ? d.questions : []).map(normaliser).map(q => q || { t: "libre", q: "(question illisible)" });
   s.course = s.mode === "rythme" ? coursePropre(d.course) : null;

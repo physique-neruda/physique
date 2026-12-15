@@ -12,6 +12,10 @@
    Sans compte (accès de secours) ou sans réseau : tout marche sur l'appareil, rien n'est envoyé.
    v65.21 : une activité sans fichier sur le site est cherchée dans la base (guidees/<filière>.<activité>, importée par
    le professeur depuis l'espace prof ; même chiffrement par la clé de la filière ; commun/guidee-base.js, règles v10).
+   v65.28 : UN SEUL PC PAR GROUPE. L'élève connecté ajoute, à l'accueil, les identifiants du site de ses camarades
+   (« paul.c ») : champ groupe de son avancement (règles v11). La page du professeur compte alors son avancement, ses
+   demandes de visa et ses visas pour chacun d'eux (prof/seance.js). Sans les règles v11, l'avancement part sans le
+   groupe (l'élève n'est pas bloqué) et le professeur ne voit que lui.
    ===================================================================== */
 const SDK = "https://www.gstatic.com/firebasejs/10.12.2/";
 const $ = id => document.getElementById(id);
@@ -68,7 +72,7 @@ const S = {
 function cleLocale() { return "neruda.guidee." + ACT.id + "." + (S.compte && S.compte.uid ? S.compte.uid : "local"); }
 function vierge() {
   return { v: 1, uid: S.compte && S.compte.uid || "", identifiant: S.compte && S.compte.identifiant || "", prenom: S.compte && S.compte.prenom || "",
-           poste: 0, pos: "", e: {}, demande: null, debut: maintenant(), maj: 0, vu: 0, fin: 0 };
+           poste: 0, groupe: [], pos: "", e: {}, demande: null, debut: maintenant(), maj: 0, vu: 0, fin: 0 };
 }
 function lireLocal() { try { const t = localStorage.getItem(cleLocale()); return t ? JSON.parse(t) : null; } catch (e) { return null; } }
 function ecrireLocal() { try { localStorage.setItem(cleLocale(), JSON.stringify(S.moi)); } catch (e) { } }
@@ -131,10 +135,17 @@ async function envoyer() {
   if (S.local || !S.db || enLecture()) return;
   const d = JSON.parse(JSON.stringify(S.moi));
   d.uid = S.compte.uid;
+  if (!Array.isArray(d.groupe) || !d.groupe.length || S.sansGroupe) delete d.groupe;
   try {
     await S.F.setDoc(S.F.doc(S.db, "seances", S.sid, "eleves", S.compte.uid), d);
     S.derniereEcriture = maintenant(); etatSync();
-  } catch (e) { console.warn("activité guidée : écriture refusée", e && e.code); etatSync(e && e.code); }
+  } catch (e) {
+    if (d.groupe && e && e.code === "permission-denied" && !S.sansGroupe) {     // règles v10 : on renvoie sans le groupe
+      console.warn("activité guidée : groupe refusé par la base (règles v11 pas encore publiées)");
+      S.sansGroupe = true; return envoyer();
+    }
+    console.warn("activité guidée : écriture refusée", e && e.code); etatSync(e && e.code);
+  }
 }
 function etatSync(err) {
   const q = $("qui"); if (!q) return;
@@ -176,9 +187,11 @@ function rendre() {
   if (!S.moi) return;
   const q = $("qui");
   q.hidden = false;
-  q.innerHTML = esc(S.apercu ? "Aperçu (professeur)" : S.local ? "Sans compte" : (S.compte.prenom || "Élève"))
+  const nG = groupe().length;
+  q.innerHTML = esc(S.apercu ? "Aperçu (professeur)" : S.local ? "Sans compte" : (S.compte.prenom || "Élève") + (nG ? " + " + nG : ""))
     + (S.moi.poste && !ACT.groupeUnique ? ` · poste ${S.moi.poste}` : "") + (S.local || S.apercu ? "" : '<span class="pt" aria-hidden="true"></span>');
-  q.onclick = () => { if (!S.apercu && !ACT.groupeUnique) choisirPoste(); };
+  q.title = nG ? "Sur ce PC avec " + groupe().join(", ") + " — toucher pour changer" : "Toucher pour changer de poste ou ajouter les camarades de ce PC";
+  q.onclick = () => { if (!S.apercu && S.moi.accueil) { S.moi.accueil = 0; S.reprise = true; rendre(); } };
   if (!S.local && !S.apercu && !S.chargee) { app.innerHTML = '<p class="g-attente">Lecture de la séance…</p>'; return; }
   if (!S.local && !S.apercu && (!S.seance || S.seance.etat !== "ouverte") && !Object.keys(S.moi.e).length) { rendreFermee(); return; }
   if (!S.moi.accueil) { rendreAccueil(); return; }
@@ -204,20 +217,52 @@ function rendreAccueil() {
       : `<div class="g-info"><b>${typo("Ce que voit ton professeur")}</b><p>${typo("Ton avancement dans cette activité : les étapes faites et quand, le nombre d'essais, les aides ouvertes, tes réponses. Lui seul les voit ; elles servent à t'aider pendant la séance. Elles sont effacées à la fin de l'année scolaire.")}</p></div>`}
     ${ACT.groupeUnique ? "" : `<h3>${typo("À quel poste travailles-tu ?")}</h3>
     <div class="g-postes">${postes.map(n => `<button type="button" class="g-poste${S.moi.poste === n ? " on" : ""}" data-p="${n}">${n}</button>`).join("")}</div>`}
-    <button type="button" class="principal" id="commencer" ${S.moi.poste ? "" : "disabled"}>Commencer</button></section>`;
+    ${S.local || S.apercu ? "" : rendreGroupe()}
+    <button type="button" class="principal" id="commencer" ${S.moi.poste ? "" : "disabled"}>${S.reprise ? "Reprendre" : "Commencer"}</button></section>`;
+  brancherGroupe();
   app.querySelectorAll(".g-poste").forEach(b => b.onclick = () => {
     S.moi.poste = Number(b.dataset.p); app.querySelectorAll(".g-poste").forEach(x => x.classList.toggle("on", x === b));
     $("commencer").disabled = false;
   });
-  $("commencer").onclick = () => { S.moi.accueil = 1; sauver(true); rendre(); };
+  $("commencer").onclick = () => { ajouterSaisi(); S.moi.accueil = 1; S.reprise = false; sauver(true); rendre(); };
 }
-function choisirPoste() {
-  const n = prompt("Numéro de ton poste (1 à 12) :", S.moi.poste || "");
-  const v = Number(n);
-  if (Number.isInteger(v) && v >= 1 && v <= 12) { S.moi.poste = v; sauver(true); rendre(); }
+/* v65.28 : un seul PC par groupe — les camarades assis au même poste, par leur identifiant du site */
+const IDENT = /^[a-z0-9][a-z0-9._-]{0,39}$/;
+function groupe() { return Array.isArray(S.moi && S.moi.groupe) ? S.moi.groupe : []; }
+function normaliser(t) {
+  return String(t || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, "");
+}
+function rendreGroupe() {
+  const g = groupe();
+  return `<h3>${typo("Vous êtes plusieurs sur ce PC ?")}</h3>
+    <p class="g-discret">${typo("Ajoute chaque camarade avec son identifiant du site (celui de sa connexion, comme « paul.c »). Le professeur verra la même progression, les mêmes demandes de visa et les mêmes visas pour chacun.")}</p>
+    <div class="g-groupe">${g.map(i => `<span class="g-membre">${esc(i)}<button type="button" data-ret="${esc(i)}" aria-label="Retirer ${esc(i)}">×</button></span>`).join("")}</div>
+    ${g.length < 5 ? `<div class="g-ajout"><input id="g-ident" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="identifiant (ex. paul.c)" maxlength="40">
+    <button type="button" id="g-ajouter">Ajouter</button></div>` : ""}
+    <p class="g-retour ko" id="g-msg" hidden></p>
+    ${S.sansGroupe ? `<p class="g-alerte">${typo("La base du site n'accepte pas encore les groupes : le professeur ne voit que toi. Préviens-le.")}</p>` : ""}`;
+}
+function ajouterSaisi() {
+  const c = $("g-ident"); if (!c || !c.value.trim()) return true;
+  const i = normaliser(c.value), msg = $("g-msg"), moi = normaliser(S.compte && S.compte.identifiant);
+  const dire = t => { if (msg) { msg.hidden = false; msg.textContent = t; } return false; };
+  if (!IDENT.test(i)) return dire("Identifiant incorrect : lettres, chiffres et point, comme « paul.c ».");
+  if (i === moi) return dire("C'est ton propre identifiant.");
+  if (groupe().includes(i)) { c.value = ""; return true; }
+  if (groupe().length >= 5) return dire("Cinq camarades au plus.");
+  S.moi.groupe = groupe().concat(i); c.value = "";
+  return true;
+}
+function brancherGroupe() {
+  const b = $("g-ajouter"), c = $("g-ident");
+  const ajouter = () => { if (ajouterSaisi()) { sauver(true); rendreAccueil(); const n = $("g-ident"); if (n) n.focus(); } };
+  if (b) b.onclick = ajouter;
+  if (c) c.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); ajouter(); } };
+  app.querySelectorAll("[data-ret]").forEach(x => x.onclick = () => { S.moi.groupe = groupe().filter(i => i !== x.dataset.ret); sauver(true); rendreAccueil(); });
 }
 function rendreBandeau() {
   let h = "";
+  if (groupe().length && !S.local && !S.apercu) h += `<p class="g-bandeau groupe">${typo("Sur ce PC : " + esc(S.compte.prenom || "toi") + ", " + groupe().map(esc).join(", ") + (S.sansGroupe ? ". La base du site n'accepte pas encore les groupes : le professeur ne voit que toi, préviens-le." : ". Le professeur compte l'activité pour chacun."))}</p>`;
   if (enLecture()) h += `<p class="g-bandeau">${typo("La séance est fermée : tu peux relire tes réponses, plus les modifier.")}</p>`;
   else if (toutOuvert() && !S.apercu) h += `<p class="g-bandeau">${typo("Le professeur a tout ouvert : tu peux faire les étapes dans l'ordre que tu veux.")}</p>`;
   if (modeEvalue()) h += `<p class="g-bandeau evalue">${typo("Activité évaluée : l'aide 2 coûte 0,5 point, l'aide 3 coûte 1 point.")}${penalite() ? " " + typo("Pénalité actuelle : " + fmt(penalite(), 1) + " point.") : ""}</p>`;

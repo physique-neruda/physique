@@ -101,6 +101,13 @@
       image(chemin, fil).then(function (u) { img.src = u; }, function () { if (!img.alt) img.alt = "(image indisponible)"; });
     });
   }
+  /* v65.28 : l'image elle-même (Blob), pour les Questions en direct qui la reprennent dans la question */
+  function imageBlob(chemin, fil) {
+    chemin = String(chemin || "");
+    if (!/^media\/[A-Za-z0-9_./-]+$/.test(chemin) || chemin.indexOf("..") >= 0) return Promise.reject(new Error("chemin"));
+    var url = racine.ACCES2 ? image(chemin, fil) : Promise.resolve(RACINE + "entrainement/" + chemin);
+    return url.then(function (u) { return fetch(u); }).then(function (r) { if (!r.ok) throw new Error("image " + r.status); return r.blob(); });
+  }
   function surveillerImages(el, fil) {
     resoudre(el, fil);
     if (el && racine.MutationObserver) new MutationObserver(function () { resoudre(el, fil); }).observe(el, { childList: true, subtree: true });
@@ -119,5 +126,5 @@
   }
 
   racine.NerudaDonnees = { racine: RACINE, catalogue: catalogue, chapitre: chapitre,
-                           surveillerImages: surveillerImages, sourcesImages: sourcesImages };
+                           surveillerImages: surveillerImages, sourcesImages: sourcesImages, imageBlob: imageBlob };
 })(window);

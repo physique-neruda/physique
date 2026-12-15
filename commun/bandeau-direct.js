@@ -45,7 +45,8 @@ async function suivre(NC) {
     const db = F.getFirestore(getApp());
     arret = F.onSnapshot(F.doc(db, "direct", classe), snap => {
       const d = snap.exists() ? snap.data() : null;
-      bandeau(d && d.etat === "ouverte" && d.classe === classe ? d : null);
+      /* v65.27 : une séance pour un seul groupe de TP (champ pour : les élèves visés) ne s'annonce pas aux autres */
+      bandeau(d && d.etat === "ouverte" && d.classe === classe && (!Array.isArray(d.pour) || d.pour.includes(et.uid)) ? d : null);
     }, () => bandeau(null));
   } catch (e) { }
 }

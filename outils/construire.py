@@ -162,7 +162,44 @@ def _corrige_cor(corrige, n):
     return rep, expl
 
 
-def lire_bilan(src, filiere):
+IMG_ALT = "Figure de la question"
+
+
+def _jetons(src):
+    """v65.28 (15/12/2026) : \\qimg{Nom} (figure de la question, \\figQcmNom du fichier figures-qcm du chapitre,
+    exportée en PNG) devient un jeton QIMG<Nom>QIMG, et \\capa{...} (capacité visée, en fin de ligne du corrigé)
+    devient ⟦...⟧ ; les deux traversent tex2txt sans dommage."""
+    out, i = [], 0
+    for m in re.finditer(r"\\(qimg|capa)\{", src):
+        if m.start() < i:
+            continue
+        a, j = _arg(src, m.end() - 1)
+        out.append(src[i:m.start()])
+        out.append(f" QIMG{a.strip()}QIMG " if m.group(1) == "qimg" else f" ⟦{a}⟧")
+        i = j
+    out.append(src[i:])
+    return "".join(out)
+
+
+def _images(texte, filiere, ch):
+    """Les jetons QIMG deviennent des <img> vers entrainement/media/<filière>/<chapitre>-<Nom>.png (chiffrées en
+    ligne avec la clé de la filière, voir chiffrer.cle_des_images)."""
+    if not ch:
+        return re.sub(r"\s*QIMG[A-Za-z0-9]+QIMG\s*", " ", texte).strip()
+    return re.sub(r"\s*QIMG([A-Za-z0-9]+)QIMG\s*",
+                  lambda m: f'<br><img src="media/{filiere}/{ch}-{m.group(1)}.png" alt="{IMG_ALT}">', texte).strip()
+
+
+def _capacite(texte):
+    """⟦capacité⟧ en fin d'explication -> (explication, renvoi)."""
+    m = re.search(r"\s*⟦(.*?)⟧\s*$", texte, re.S)
+    if not m:
+        return texte, ""
+    return texte[:m.start()].rstrip(), re.sub(r"^§\s*", "§ ", m.group(1).strip())
+
+
+def lire_bilan(src, filiere, ch=None):
+    src = _jetons(src)
     corps = re.split(r"Corrigé commenté", src)
     enonce, corrige = corps[0], ("Corrigé commenté".join(corps[1:]) if len(corps) > 1 else "")
     # le format se lit dans la source, pas dans la filière : le ch.0 du CRSA
@@ -178,8 +215,12 @@ def lire_bilan(src, filiere):
     if not rep:
         print("    !! corrigé illisible — questionnaire non fiable", file=sys.stderr)
     for n, q in enumerate(questions, 1):
+        q["q"] = _images(q["q"], filiere, ch)
+        q["choix"] = [_images(c, filiere, ch) for c in q["choix"]]
         q["bonne"] = rep.get(n, 0)
-        q["expl"] = expl.get(n, "")
+        q["expl"], renvoi = _capacite(expl.get(n, ""))
+        if renvoi:
+            q["renvoi"] = renvoi
         if n not in rep:
             print(f"    !! réponse introuvable, question {n}", file=sys.stderr)
         elif not q["choix"]:
@@ -243,7 +284,7 @@ def construire(filiere, racine, sortie):
             print(f"  {ch} : pas de bilan, ignoré", file=sys.stderr)
             continue
         print(f"  {ch}")
-        bilan = lire_bilan(open(fb, encoding="utf-8").read(), filiere)
+        bilan = lire_bilan(open(fb, encoding="utf-8").read(), filiere, ch)
         sans_schema(filiere, ch, bilan)
         cours = open(fc, encoding="utf-8").read() if fc else ""
         cours = sans_hors_programme(cours)
@@ -252,7 +293,7 @@ def construire(filiere, racine, sortie):
         # les prérequis sont écrits à la main (prerequis_<filiere>.py) : on les
         # relit dans le fichier existant plutôt que de les effacer
         cible = os.path.join(sortie, f"qcm-{filiere}-{ch}.js")
-        anciens, figees = [], None
+        anciens, figees, qgen_b = [], None, None
         if os.path.exists(cible):
             vieux = open(cible, encoding="utf-8").read()
             m = "window.CHAPITRE = "
@@ -261,6 +302,10 @@ def construire(filiere, racine, sortie):
                     vieilles = json.loads(
                         vieux[vieux.index(m) + len(m): vieux.rindex("}") + 1])
                     anciens = vieilles.get("prerequis") or []
+                    # v65.28 : bilan et prérequis écrits par capacité (données qgen de la collection, avec
+                    # figures media/) : on les garde tels quels, seules les cartes sont refaites.
+                    if "refaits par capacité" in vieux[:vieux.index(m)]:
+                        qgen_b = vieilles.get("bilan")
                     if vieilles.get("cartes_figees"):
                         figees = vieilles.get("cartes")
                 except ValueError:
@@ -274,12 +319,14 @@ def construire(filiere, racine, sortie):
                 "cle": ch, "etiquette": info["titre"].split("\u2014")[0].strip(),
                 "titre": titre,
                 "niveau": NIVEAUX[filiere], "prerequis": anciens,
-                "bilan": bilan, "cartes": manuelles or figees or cartes,
+                "bilan": qgen_b or bilan, "cartes": manuelles or figees or cartes,
                 "cartes_figees": bool(manuelles or figees)}
         entete = (f"/* Engendré par outils/construire.py — ne pas éditer à la main.\n"
                   f"   {NIVEAUX[filiere]} · {info['titre']}\n"
                   f"   Le bilan vient de {os.path.basename(fb)}, les cartes des \\trou{{}} de\n"
                   f"   {os.path.basename(fc) if fc else '—'}. */\n")
+        if qgen_b:
+            entete += f"/* v65.28 : bilan et prérequis refaits par capacité, gardés (données qgen de la collection). */\n"
         from renvois import nettoyer
         nettoyer(data)
         from ids_cartes import conserver          # v64 : chaque carte garde son identifiant

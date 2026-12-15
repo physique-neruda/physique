@@ -13,7 +13,7 @@
                                         réponses tant qu'elles ne sont pas montrées (formatif : avec)
      direct/{classe}/reponses/{uid}     les réponses de l'élève (écrites par lui seul, séance ouverte)
    ===================================================================== */
-import * as Q from "./direct-commun.js?v=65.26";
+import * as Q from "./direct-commun.js?v=65.27";
 
 const SDK = "https://www.gstatic.com/firebasejs/10.12.2/";
 const $ = id => document.getElementById(id);
@@ -165,6 +165,12 @@ function rendre() {
     $("titre").textContent = "Questions en direct";
     app.innerHTML = h + '<section class="d-carte"><div class="d-attend"><span class="tourne"></span><span>Pas de questionnaire en cours.</span></div>'
       + "<p>Garde cette page ouverte : elle s'ouvre toute seule quand ton professeur lance un questionnaire.</p></section>";
+    return;
+  }
+  if (s.etat === "ouverte" && s.pour && !s.pour.includes(S.et.uid)) {
+    $("titre").textContent = "Questions en direct";
+    app.innerHTML = h + '<section class="d-carte"><div class="d-attend"><span class="tourne"></span><span>Le questionnaire en cours est pour '
+      + (s.groupe ? "le groupe " + esc(s.groupe) : "un autre groupe") + ".</span></div><p>Garde cette page ouverte : elle s'ouvre toute seule quand ton professeur lance un questionnaire pour toi.</p></section>";
     return;
   }
   $("titre").textContent = s.titre;

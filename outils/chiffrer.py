@@ -113,7 +113,11 @@ CLAIR_PERMIS = [re.compile(x) for x in (
     r"^entrainement/LISEZMOI_espace\.md$", r"^entrainement/tests/[a-z0-9_]+\.test\.mjs$",
     r"^animations/[a-z0-9-]+\.html$", r"^prof/[A-Za-z0-9_]+\.(html|js|css|md)$", r"^outils/[a-z0-9_]+\.(py|html)$",
     r"^activites/guidee\.(html|js)$",
-    r"^docs/[a-z0-9-]+/LISEZMOI\.txt$")]
+    r"^docs/[a-z0-9-]+/LISEZMOI\.txt$",
+    # v65.28 : fichiers en clair ajoutés depuis la v65.19 (Questions en direct, jeux, emploi du temps, imports)
+    r"^\.github/workflows/[a-z0-9_-]+\.yml$", r"^commun/[a-z-]+\.js$", r"^entrainement/direct(-commun)?\.(js|html)$",
+    r"^entrainement/tests/[a-z0-9_-]+\.test\.mjs$", r"^jeux/[a-z0-9-]+\.(html|js|css)$", r"^jeux/mots/[a-z0-9-]+\.js$",
+    r"^outils/[a-z0-9_]+\.mjs$", r"^prof/[A-Za-z0-9_-]+\.(html|js|css|md)$")]
 MOTIF_QCM = re.compile(r"^qcm-(" + "|".join(re.escape(f) for f in PROTEGEES) + r")-([0-9A-Za-z]+)\.js$")
 # v65.5 : contenu d'une activité guidée, activites/<filière>.<activité>.js : clé de la filière (la page et son moteur,
 # activites/guidee.html et guidee.js, restent en clair : ils ne portent aucun contenu de cours)
