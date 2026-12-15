@@ -25,8 +25,8 @@ import {
   db, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot, writeBatch, getDocs,
   garde, eleves, comptes, esc, reglage, idOpaque, idAleatoire, chiffrerDoc, dechiffrerDoc,
   toast, ouvrirFeuille, fermerFeuille, confirmer, copier, telecharger, csv, afficherSynchro, CLASSES_DE, FIL_DE
-} from "./socle.js?v=65";
-import * as Q from "../entrainement/direct-commun.js?v=65.22";
+} from "./socle.js?v=65.24";
+import * as Q from "../entrainement/direct-commun.js?v=65.25";
 
 const $ = id => document.getElementById(id);
 const SITE = "https://physique-neruda.github.io/physique/";
@@ -43,7 +43,8 @@ const P = {
   prof: [], profLu: false,               // documents direct-prof déchiffrés : {id, sorte, …}
   brouillon: null,                       // questionnaire en préparation {titre, questions, coches, source, fil}
   source: "site", rapideType: "4", vueArchive: null,
-  vueEcran: ["question", "tableau", "course"].includes(PAR.get("vue")) ? PAR.get("vue") : null
+  vueEcran: ["question", "tableau", "course", "analyse"].includes(PAR.get("vue")) ? PAR.get("vue") : null,
+  analyseI: 0, analyseVoir: false        // vue « Correction » de l'écran : question montrée, bonne réponse dévoilée
 };
 
 /* ------------------------------------------------------------------ outils */
@@ -58,6 +59,10 @@ function personne(identifiant, prenom) {
   return e ? { nom: e.nom, prenom: e.prenom, tri: e.nom + " " + e.prenom, aff: e.nom + " " + e.prenom } : { nom: "", prenom: prenom || identifiant || "?", tri: "~" + (prenom || identifiant || ""), aff: prenom || identifiant || "?" };
 }
 function svgQr(texte) {
+  if (svgQr.m && svgQr.m[0] === texte) return svgQr.m[1];
+  const r = svgQrCalcul(texte); svgQr.m = [texte, r]; return r;
+}
+function svgQrCalcul(texte) {
   try {
     const qr = window.qrcodegen.QrCode.encodeText(texte, window.qrcodegen.QrCode.Ecc.MEDIUM), n = qr.size, b = 2;
     let p = "";
@@ -86,7 +91,8 @@ const idEncours = classe => idOpaque("direct|encours|" + classe);
 /* ------------------------------------------------------------------ la séance vue par l'élève */
 function questionsPubliques(c, s) {
   if (c.mode === "rythme") return c.questions.map(q => (c.formatif || s.corrige) ? q : Q.sansReponse(q));
-  return c.questions.slice(0, s.cour + 1).map((q, k) => k < s.cour || s.phase === "correction" ? (Q.connue(q) ? q : Q.sansReponse(q)) : Q.sansReponse(q));
+  return c.questions.slice(0, s.cour + 1).map((q, k) => k < s.cour || s.phase === "correction" ? (Q.connue(q) ? q : Q.sansReponse(q))
+    : Q.sansReponse(q, q.t === "mot" ? (s.indice || 1) : undefined));     // mot mystère : seulement les indices déjà dévoilés
 }
 async function publier(maj) {
   const c = P.complet, s = Object.assign({}, P.seance, maj || {});
@@ -107,7 +113,7 @@ async function lancer(quiz, opts) {
   P.complet = c;
   await ecrireProf(await idEncours(classe), c);
   P.seance = { classe, etat: "ouverte", sid, mode: c.mode, titre: c.titre, formatif: c.formatif, fil: c.fil, cour: 0, phase: "question",
-               corrige: false, fin: c.fin, melange: c.mode === "rythme" && c.melange };
+               corrige: false, fin: c.fin, melange: c.mode === "rythme" && c.melange, indice: 1 };
   if (c.course) P.seance.course = { n: c.course.n, eq: repartirEquipes(c.course.n, sid) };
   await publier();
   montrerVue("seance");
@@ -159,9 +165,10 @@ function desabonner() { P.abonnements.forEach(f => { try { f(); } catch (e) { } 
 async function suivreClasse(classe) {
   desabonner();
   CLASSE = classe; reglage("direct.classe", classe);
-  P.seance = null; P.complet = null; P.reponses = new Map();
+  P.seance = null; P.complet = null; P.reponses = new Map(); P.seanceLue = false;
   const idEc = await idEncours(classe);
-  try { const d = await getDoc(doc(db, "direct-prof", idEc)); P.complet = d.exists() ? await dechiffrerDoc(cheminProf(d.id), d.data()) : null; } catch (e) { P.complet = null; }
+  /* l'écran n'attend pas : la séance s'affiche dès qu'elle arrive, le questionnaire complet suit (abonnement ci-dessous) */
+  if (!ECRAN) try { const d = await getDoc(doc(db, "direct-prof", idEc)); P.complet = d.exists() ? await dechiffrerDoc(cheminProf(d.id), d.data()) : null; } catch (e) { P.complet = null; }
   /* v65.22 : le questionnaire complet suivi en direct (l'écran du vidéoprojecteur voit aussi les changements de mode
      et les questions rapides ajoutées depuis le téléphone) */
   P.abonnements.push(onSnapshot(doc(db, "direct-prof", idEc), async snap => {
@@ -171,7 +178,7 @@ async function suivreClasse(classe) {
   }, () => { }));
   P.abonnements.push(onSnapshot(doc(db, "direct", classe), { includeMetadataChanges: true }, snap => {
     afficherSynchro($("sync"), snap.metadata);
-    P.seance = snap.exists() ? snap.data() : null;
+    P.seance = snap.exists() ? snap.data() : null; P.seanceLue = true;
     if (P.seance && P.complet && P.complet.sid !== P.seance.sid) P.complet = null;
     rendreTout();
   }, e => { console.warn(e); $("sync").textContent = "● base illisible (règles v9 publiées ?)"; }));
@@ -193,7 +200,7 @@ function roster() {
 
 /* ------------------------------------------------------------------ rendu : séance */
 function rendreTout() {
-  if (ECRAN) { rendreEcran(); return; }
+  if (ECRAN) { planifierEcran(); return; }
   rendreSeance();
   if ($("v-passees").classList.contains("on")) rendrePassees();
 }
@@ -255,7 +262,13 @@ function rendrePilote() {
     + " · " + esc(Q.TYPES[q.t]) + " · " + { question: "réponses ouvertes", resultats: "résultats montrés", correction: "correction montrée" }[s.phase] + "</p>";
   h += '<div class="enonce">' + q.q + "</div>";
   h += '<div class="compte">' + rep.total + " <small>/ " + ros.length + " réponse" + (rep.total > 1 ? "s" : "") + "</small></div>";
-  if (q.choix) h += barresHtml(q, rep, true);
+  if (q.t === "mot") {
+    const k = Math.min(s.indice || 1, q.indices.length);
+    h += '<ol class="indices">' + q.indices.map((x, j) => '<li class="' + (j < k || s.phase !== "question" ? "vu" : "") + '"><small>' + esc(x.type) + "</small>" + esc(x.texte) + "</li>").join("") + "</ol>";
+    h += "<p>Le mot : <b>" + esc(q.mot || "?") + "</b> · justes : <b>" + rep.justes + "</b></p>";
+    h += '<div class="libres">' + reponsesSeance().filter(r => (r.r || {})[String(i)]).map(r => { const x = Q.reponsePropre(q, r.r[String(i)]), j = Q.juste(q, x);
+      return '<div class="' + (j ? "ok" : "ko") + '"><b>' + esc(personne(r.identifiant, r.prenom).aff) + "</b>" + esc(Q.texteReponse(q, x)) + (x && x.k ? " <small>(indice " + x.k + ")</small>" : "") + "</div>"; }).join("") + "</div>";
+  } else if (q.choix) h += barresHtml(q, rep, true);
   else if (q.t === "num") {
     h += Q.connue(q) ? "<p>Attendu : <b>" + esc(nbFr(q.num.v)) + " " + esc(q.num.u || "") + "</b> (à " + nbFr(Math.round(q.num.tol * 1000) / 10) + " % près) · justes : <b>" + rep.justes + "</b></p>" : "";
     h += '<div class="libres">' + rep.reps.map(r => "<div>" + esc(r.j ? "je ne sais pas" : nbFr(r.n)) + "</div>").join("") + "</div>";
@@ -264,7 +277,8 @@ function rendrePilote() {
   const ont = new Set(reponsesSeance().filter(r => (r.r || {})[String(i)]).map(r => r.uid));
   h += '<div class="qui">' + ros.map(e => '<span class="' + (ont.has(e.uid) ? "ok" : "") + '">' + esc(e.prenom + (e.nom ? " " + e.nom[0] + "." : "")) + "</span>").join("") + "</div>";
   h += '<div class="actions">';
-  if (s.phase === "question") h += '<button class="gros" id="p-resultats">Fermer les réponses et montrer les résultats</button>';
+  if (s.phase === "question" && q.t === "mot" && (s.indice || 1) < q.indices.length) h += '<button class="gros" id="p-indice">Indice suivant (' + ((s.indice || 1) + 1) + " / " + q.indices.length + ")</button>";
+  if (s.phase === "question") h += '<button class="gros' + (q.t === "mot" ? " sec" : "") + '" id="p-resultats">Fermer les réponses et montrer les résultats</button>';
   if (s.phase === "resultats" && Q.connue(q)) h += '<button class="gros" id="p-correction">Montrer la bonne réponse</button>';
   if (s.phase === "resultats" && !Q.connue(q) && q.choix) h += '<p class="aide" style="width:100%;margin:4px 0">Bonne réponse à montrer ? Touchez-la :</p>'
     + q.choix.map((x, k) => k === q.jnsp ? "" : '<button class="mini" data-bonne="' + k + '">' + Q.LETTRES[k] + "</button>").join("");
@@ -362,7 +376,7 @@ function rendreRythme() {
   }
   const plusRatees = parQ.map((x, i) => ({ i, t: x.tot ? x.ok / x.tot : 1, tot: x.tot })).filter(x => x.tot && Q.connue(c.questions[x.i])).sort((a, b) => a.t - b.t).slice(0, 3);
   if (plusRatees.length) h += '<p class="aide"><b>Les plus ratées :</b> ' + plusRatees.map(x => "n° " + (x.i + 1) + " (" + Math.round(x.t * 100) + " % de réussite)").join(", ") + ".</p>";
-  h += '<div class="actions"><button class="gros sec" id="ecran-tab">Tableau au vidéoprojecteur ↗</button>' + (c.formatif ? "" : s.corrige ? '<button class="gros sec" id="r-cacher">Cacher la correction</button>' : '<button class="gros" id="r-corriger">Montrer la correction aux élèves</button>') + "</div></div>";
+  h += '<div class="actions"><button class="gros sec" id="ecran-tab">Tableau au vidéoprojecteur ↗</button><button class="gros sec" id="ecran-an">Correction au vidéoprojecteur ↗</button>' + (c.formatif ? "" : s.corrige ? '<button class="gros sec" id="r-cacher">Cacher la correction</button>' : '<button class="gros" id="r-corriger">Montrer la correction aux élèves</button>') + "</div></div>";
   return h;
 }
 function brancherSeance() {
@@ -374,13 +388,15 @@ function brancherSeance() {
   on("p-resultats", () => publier({ phase: "resultats" }));
   on("p-correction", () => publier({ phase: "correction" }));
   on("p-rouvrir", () => publier({ phase: "question" }));
-  on("p-suivante", () => publier({ cour: s.cour + 1, phase: "question" }));
+  on("p-suivante", () => publier({ cour: s.cour + 1, phase: "question", indice: 1 }));
+  on("p-indice", () => publier({ indice: (s.indice || 1) + 1 }));
   on("p-liberer", async () => {
     c.mode = "rythme"; await ecrireProf(await idEncours(CLASSE), c);
     await publier({ mode: "rythme", melange: false, corrige: false, phase: "question" });
     toast("Les élèves avancent seuls jusqu'à la fin.");
   });
   const et = $("ecran-tab"); if (et) et.onclick = () => window.open("direct.html?ecran=" + encodeURIComponent(CLASSE) + "&vue=tableau", "ecran-direct");
+  const ean = $("ecran-an"); if (ean) ean.onclick = () => window.open("direct.html?ecran=" + encodeURIComponent(CLASSE) + "&vue=analyse", "ecran-direct");
   const ecc = $("ecran-course"); if (ecc) ecc.onclick = () => window.open("direct.html?ecran=" + encodeURIComponent(CLASSE) + "&vue=course", "ecran-direct");
   on("r-corriger", () => publier({ corrige: true }));
   on("r-cacher", () => publier({ corrige: false }));
@@ -425,9 +441,23 @@ async function qcmDuSite(fil) {
     }).filter(x => x.ch);
   } catch (e) { console.warn(e); return []; }
 }
+/* les listes du jeu Mot mystère de la filière (jeux/mots/mots-<filière>.js, en clair) */
+const LISTES_MOTS = {};
+function listesMots(fil) {
+  if (!fil) return Promise.resolve([]);
+  if (!LISTES_MOTS[fil]) LISTES_MOTS[fil] = new Promise(ok => {
+    const sc = document.createElement("script");
+    sc.src = "../jeux/mots/mots-" + fil + ".js?v=2.1";
+    sc.onload = sc.onerror = () => ok((window.MOTS_MYSTERE || []).filter(e => e.classe === fil)
+      .sort((a, b) => a.chapitre.localeCompare(b.chapitre, "fr", { numeric: true }))
+      .map(e => ({ chapitre: e.chapitre, titre: e.titre || e.chapitre, mots: Q.lireMots(e.texte) })).filter(e => e.mots.length));
+    document.head.appendChild(sc);
+  });
+  return LISTES_MOTS[fil];
+}
 async function rendrePreparer() {
   const z = $("v-preparer"), fil = FIL_DE[CLASSE] || "";
-  const SOURCES = { site: "Bilans du site", miens: "Mes questionnaires", fichier: "Fichier Socrative", texte: "Coller du texte" };
+  const SOURCES = { site: "Bilans du site", mots: "Mot mystère", miens: "Mes questionnaires", fichier: "Fichier Socrative", texte: "Coller du texte" };
   let h = '<div class="carte"><h3>1. Les questions</h3><div class="seg" style="margin-bottom:10px">' + Object.entries(SOURCES).map(([k, v]) => '<button type="button" data-src="' + k + '" class="' + (P.source === k ? "on" : "") + '">' + v + "</button>").join("") + "</div>";
   h += '<div id="src-zone"><p class="vide">…</p></div></div>';
   h += '<div id="brouillon"></div>';
@@ -452,6 +482,30 @@ async function rendrePreparer() {
           if (!qs.length) { toast("Ce chapitre n'a pas de " + x.type + "."); return; }
           nouveauBrouillon({ titre: (ch.etiquette ? ch.etiquette + " — " : "") + (x.type === "bilan" ? "Bilan" : "Prérequis") + " · " + ch.titre, questions: qs, fil, source: "site" });
         } catch (e) { toast("Questionnaire illisible : " + e.message); }
+      };
+    }
+  } else if (P.source === "mots") {
+    /* v65.25 : version inversée du jeu Mot mystère : les mots d'un ou plusieurs chapitres (listes jeux/mots/) */
+    sz.innerHTML = '<p class="vide">Lecture des listes du jeu…</p>';
+    const chs = await listesMots(fil);
+    if (!chs.length) { sz.innerHTML = '<p class="vide">Pas de liste de mots du jeu « Mot mystère » pour cette classe.</p>'; }
+    else {
+      const pris = new Set((reglage("direct.motsCh." + fil) || "").split(",").filter(Boolean));
+      sz.innerHTML = '<p class="aide" style="margin-top:0">Chaque mot devient une question : les indices se dévoilent un à un (au vidéoprojecteur et sur les téléphones), '
+        + "chaque élève tape le mot sur son « ardoise ». Accents, majuscules, article et pluriel ne comptent pas ; une petite faute est tolérée. "
+        + "Conseil : « Vous faites avancer la classe », pour dévoiler les indices vous-même.</p>"
+        + '<div class="chs">' + chs.map((c, k) => '<label class="case"><input type="checkbox" data-mch="' + k + '"' + (pris.has(c.chapitre) ? " checked" : "") + "> " + esc(c.titre) + " <small>(" + c.mots.length + " mots)</small></label>").join("") + "</div>"
+        + '<div class="ligne-opt"><label>Nombre de mots <select id="mots-n">' + [5, 8, 10, 15, 20, 0].map(n => '<option value="' + n + '"' + (String(n) === (reglage("direct.motsN") || "8") ? " selected" : "") + ">" + (n || "tous") + "</option>").join("") + "</select></label></div>"
+        + '<div class="actions"><button class="gros" id="mots-go">Préparer les questions</button></div>';
+      $("mots-go").onclick = () => {
+        const sel = [...sz.querySelectorAll("[data-mch]")].filter(x => x.checked).map(x => chs[+x.dataset.mch]);
+        if (!sel.length) { toast("Cocher au moins un chapitre."); return; }
+        const n = +$("mots-n").value;
+        reglage("direct.motsCh." + fil, sel.map(c => c.chapitre).join(",")); reglage("direct.motsN", String(n));
+        const mots = sel.flatMap(c => c.mots);
+        for (let i = mots.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [mots[i], mots[j]] = [mots[j], mots[i]]; }
+        const qs = mots.slice(0, n || mots.length).map(Q.questionMot).filter(Boolean);
+        nouveauBrouillon({ titre: "Mot mystère · " + sel.map(c => c.titre.replace(/ · .*$/, "")).join(", "), questions: qs, fil, source: "mots" });
       };
     }
   } else if (P.source === "miens") {
@@ -504,12 +558,12 @@ function rendreBrouillon() {
   if (inconnues) h += '<div class="avert">' + inconnues + " question" + (inconnues > 1 ? "s" : "") + " sans bonne réponse indiquée : non notée" + (inconnues > 1 ? "s" : "") + " (en mode piloté, la bonne réponse se choisit pendant la séance).</div>";
   h += '<div class="ligne-opt"><button class="mini" id="b-tout">Tout cocher</button><button class="mini" id="b-rien">Tout décocher</button></div><div class="qs">';
   b.questions.forEach((q, i) => {
-    const rep = q.t === "num" && q.num && isFinite(q.num.v) ? "= " + nbFr(q.num.v) + " " + (q.num.u || "") : q.b ? "réponse " + q.b.map(k => Q.LETTRES[k]).join(", ") : q.t === "libre" ? "non notée" : "bonne réponse inconnue";
+    const rep = q.t === "mot" ? "mot : " + (q.mot || "?") + " · " + q.indices.length + " indices" : q.t === "num" && q.num && isFinite(q.num.v) ? "= " + nbFr(q.num.v) + " " + (q.num.u || "") : q.b ? "réponse " + q.b.map(k => Q.LETTRES[k]).join(", ") : q.t === "libre" ? "non notée" : "bonne réponse inconnue";
     h += '<label class="qi' + (b.coches[i] ? "" : " off") + '"><input type="checkbox" data-q="' + i + '"' + (b.coches[i] ? " checked" : "") + '><span class="tx"><span class="ty">' + esc(Q.TYPES[q.t]) + "</span>"
       + esc(Q.sansBalises(q.q).slice(0, 160)) + "<small>" + (q.choix ? q.choix.map((c, k) => Q.LETTRES[k] + ") " + Q.sansBalises(c).slice(0, 40)).join("  ·  ") + " — " : "") + esc(rep) + "</small></span></label>";
   });
   h += "</div>";
-  if (b.source === "fichier" || b.source === "texte" || b.source === "miens") h += '<div class="actions"><button class="gros sec" id="b-garder">' + (b.source === "miens" ? "Enregistrer les changements" : "Enregistrer dans Mes questionnaires") + "</button>"
+  if (b.source === "fichier" || b.source === "texte" || b.source === "miens" || b.source === "mots") h += '<div class="actions"><button class="gros sec" id="b-garder">' + (b.source === "miens" ? "Enregistrer les changements" : "Enregistrer dans Mes questionnaires") + "</button>"
     + (b.source === "miens" ? '<button class="gros danger" id="b-suppr">Supprimer ce questionnaire</button>' : "") + "</div>";
   h += "</div>";
   const m = reglage("direct.mode2") || "rythme", f = reglage("direct.formatif") !== "non", mel = reglage("direct.melange") !== "non";
@@ -639,8 +693,8 @@ function rendreEcran() {
   const url = SITE + PAGE_ELEVE;
   let h = '<div class="ec"><div class="ec-haut"><h1>' + esc(s && s.etat === "ouverte" ? s.titre : "Questions en direct") + "</h1>";
   if (!s || s.etat !== "ouverte") {
-    z.innerHTML = h + '</div><div class="ec-corps"><div class="ec-q"><p class="ec-msg">Pas de séance en cours pour ' + esc(libClasse(CLASSE)) + ".</p></div>"
-      + '<div class="ec-qr">' + svgQr(url) + "<code>" + esc(url) + "</code></div></div></div>";
+    poser(z, h + '</div><div class="ec-corps"><div class="ec-q"><p class="ec-msg">' + (P.seanceLue ? "Pas de séance en cours pour " : "Ouverture de la séance de ") + esc(libClasse(CLASSE)) + ".</p></div>"
+      + '<div class="ec-qr">' + svgQr(url) + "<code>" + esc(url) + "</code></div></div></div>");
     return;
   }
   const qs = Array.isArray(s.questions) ? s.questions.map(q => Q.normaliser(q) || { t: "libre", q: "" }) : [];
@@ -649,13 +703,28 @@ function rendreEcran() {
   const vue = complet ? (P.vueEcran === "course" && !s.course ? "question" : P.vueEcran || (s.course ? "course" : "question")) : "question";
   const noms = reglage("direct.ecranNoms") !== "non";
   const barre = extra => '<div class="ec-bas"><span>' + esc(libClasse(CLASSE)) + '</span><span class="ec-b">'
-    + (complet ? [["question", "Question"], ["tableau", "Tableau"]].concat(s.course ? [["course", "Course"]] : []).map(([v, t]) => '<button type="button" data-vue="' + v + '"' + (v === vue ? ' class="on"' : "") + ">" + t + "</button>").join("") : "")
+    + (complet ? [["question", "Question"], ["tableau", "Tableau"], ["analyse", "Correction"]].concat(s.course ? [["course", "Course"]] : []).map(([v, t]) => '<button type="button" data-vue="' + v + '"' + (v === vue ? ' class="on"' : "") + ">" + t + "</button>").join("") : "")
     + (extra || "") + '<button type="button" id="plein">Plein écran</button></span></div></div>';
+  if (vue === "analyse") {
+    /* v65.24 : correction question par question, comme le rapport de Socrative : répartition des réponses,
+       bonne réponse dévoilée à la demande */
+    const cq = P.complet.questions, nmax = Math.max(1, s.mode === "pilote" ? Math.min(s.cour + 1, cq.length) : cq.length);
+    const i = P.analyseI = Math.max(0, Math.min(P.analyseI || 0, nmax - 1));
+    const q = cq[i], rep = repartition(q, i), bonne = P.analyseVoir && Q.connue(q);
+    h += '<span class="n">' + rep.total + " <small>/ " + nEleves + " réponse" + (rep.total > 1 ? "s" : "") + "</small></span></div>";
+    h += '<div class="ec-corps"><div class="ec-q"><p class="ec-msg ec-num">Question ' + (i + 1) + " / " + nmax + " · " + esc(Q.TYPES[q.t] || "")
+      + (bonne && rep.total ? ' · <b class="ec-ok">' + pct(rep.justes, rep.total) + " % de réponses justes</b>" : "") + "</p>";
+    h += '<div class="e">' + q.q + "</div>" + reponsesEcran(q, rep, true, bonne) + "</div></div>";
+    poser(z, h + barre('<button type="button" id="an-prec"' + (i ? "" : " disabled") + '>← Précédente</button><button type="button" id="an-voir" class="fort">'
+      + (P.analyseVoir ? "Cacher la réponse" : "Montrer la réponse") + '</button><button type="button" id="an-suiv"' + (i < nmax - 1 ? "" : " disabled") + ">Suivante →</button>"));
+    brancherEcran();
+    return;
+  }
   if (vue === "course") {
     h = h.replace('<div class="ec">', '<div class="ec vt">');
     h += '<span class="n">' + reps.length + " <small>/ " + nEleves + " en course</small></span></div>";
     h += '<div class="ec-corps ec-t">' + courseHtml({ ecran: true, noms }) + "</div>";
-    z.innerHTML = h + barre(s.course.n ? "" : '<button type="button" id="ec-noms">' + (noms ? "Masquer les noms" : "Afficher les noms") + "</button>");
+    poser(z, h + barre(s.course.n ? "" : '<button type="button" id="ec-noms">' + (noms ? "Masquer les noms" : "Afficher les noms") + "</button>"));
     brancherEcran();
     return;
   }
@@ -669,7 +738,7 @@ function rendreEcran() {
     h += '<div class="ec-corps ec-t" style="--fs:' + fs.toFixed(2) + 'vh">' + grilleHtml({ ecran: true, noms, juste, texte, cols, cachee: pilote && s.phase === "question" ? s.cour : undefined }) + "</div>";
     h += barre('<button type="button" id="ec-noms">' + (noms ? "Masquer les noms" : "Afficher les noms") + '</button><button type="button" id="ec-texte">' + (texte ? "Masquer les réponses" : "Afficher les réponses")
       + '</button><button type="button" id="ec-juste">' + (juste ? "Masquer juste/faux" : "Montrer juste/faux") + "</button>");
-    z.innerHTML = h;
+    poser(z, h);
     brancherEcran();
     return;
   }
@@ -678,11 +747,11 @@ function rendreEcran() {
     h += '<span class="n">' + reps.length + " <small>/ " + nEleves + " ont commencé · " + rendus + " rendu" + (rendus > 1 ? "s" : "") + "</small></span></div>";
     h += '<div class="ec-corps"><div class="ec-q">';
     if (s.corrige || s.formatif) {
-      h += '<div class="ec-c">' + qs.map((q, i) => {
+      h += '<p class="ec-msg ec-num">Réussite par question' + (complet ? " (cliquer une question pour sa correction)" : "") + '</p><div class="ec-c ec-liste">' + qs.map((q, i) => {
         if (!Q.connue(q)) return "";
         let ok = 0, tot = 0; for (const r of reps) { const x = Q.reponsePropre(q, (r.r || {})[String(i)]); if (x) { tot++; if (Q.juste(q, x)) ok++; } }
         const p = pct(ok, tot);
-        return '<div class="ec-l"><span class="l">' + (i + 1) + '</span><div class="b"><i style="width:' + p + '%"></i><span>' + esc(Q.sansBalises(q.q).slice(0, 70)) + '</span></div><span class="p">' + (tot ? p + " %" : "") + "</span></div>";
+        return '<div class="ec-l qli" data-an="' + i + '" title="Voir la correction de cette question"><span class="l">' + (i + 1) + '</span><div class="b"><i style="width:' + p + '%"></i><span>' + esc(Q.sansBalises(q.q).slice(0, 90)) + '</span></div><span class="p">' + (tot ? p + " %" : "") + "</span></div>";
       }).join("") + "</div>";
     } else h += '<p class="ec-msg">' + qs.length + " questions, chacun à son rythme." + (s.fin ? " À rendre avant " + esc(dateFr(s.fin).replace(/^\S+ \S+ \S+ /, "")) + "." : "") + "</p>";
     h += '</div><div class="ec-qr">' + svgQr(url) + "<code>" + esc(url) + "</code></div></div>";
@@ -695,25 +764,75 @@ function rendreEcran() {
       h += '<p class="ec-msg" style="font-size:1.4vw;margin:0 0 .6vw">' + (s.mode === "rapide" ? "Question rapide" : "Question " + (i + 1) + (s.nb ? " / " + s.nb : "")) + "</p>";
       h += '<div class="e">' + q.q + "</div>";
       const voir = s.phase !== "question", bonne = s.phase === "correction" && Q.connue(q);
-      if (q.choix) h += '<div class="ec-c">' + q.choix.map((txt, k) => {
-        const p = pct(rep.n[k], rep.total), bon = bonne && q.b.includes(k);
-        return '<div class="ec-l' + (bon ? " bon" : bonne ? " terne" : "") + '"><span class="l">' + (k === q.jnsp ? "?" : Q.LETTRES[k]) + '</span><div class="b"><i style="width:' + (voir ? p : 0) + '%"></i><span>' + txt + '</span></div><span class="p">' + (voir ? p + " %" : "") + "</span></div>";
-      }).join("") + "</div>";
-      else if (voir && q.t === "num") h += '<div class="ec-libres">' + rep.reps.map(r => "<span>" + esc(r.j ? "?" : nbFr(r.n)) + "</span>").join("") + "</div>"
-        + (bonne ? '<div class="ec-expl">Attendu : ' + esc(nbFr(q.num.v)) + " " + esc(q.num.u || "") + " — " + pct(rep.justes, rep.total) + " % de réponses justes</div>" : "");
-      else if (voir && q.t === "libre") h += '<div class="ec-libres">' + rep.reps.map(r => "<span>" + esc(r.j ? "?" : r.x) + "</span>").join("") + "</div>";
-      if (bonne && q.expl) h += '<div class="ec-expl">' + q.expl + "</div>";
+      h += reponsesEcran(q, rep, voir, bonne);
     } else h += '<p class="ec-msg">Le questionnaire va commencer.</p>';
     h += "</div>" + (s.phase === "question" ? '<div class="ec-qr">' + svgQr(url) + "<code>" + esc(url) + "</code></div>" : "") + "</div>";
   }
   h += barre();
-  z.innerHTML = h;
+  poser(z, h);
   brancherEcran();
-  if (ND && s.fil) ND.surveillerImages(z, s.fil);
+}
+/* les propositions avec la part de la classe, les valeurs ou textes donnés, la bonne réponse et l'explication */
+function reponsesEcran(q, rep, voir, bonne) {
+  let h = "";
+  if (q.t === "mot") {
+    h += '<ol class="ec-ind">' + (q.indices || []).map(x => "<li><small>" + esc(x.type) + "</small>" + esc(x.texte) + "</li>").join("") + "</ol>";
+    if (voir) {
+      const g = new Map();      // réponses regroupées (même mot à l'accent ou au pluriel près)
+      for (const r of rep.reps) { const cle = r.j ? "?" : Q.motNormal(r.x); const e = g.get(cle) || { t: r.j ? "?" : r.x, n: 0, ok: !r.j && bonne && Q.juste(q, r) }; e.n++; g.set(cle, e); }
+      h += '<div class="ec-libres">' + [...g.values()].sort((a, b) => b.n - a.n).map(e => '<span class="' + (bonne ? (e.ok ? "ok" : "ko") : "") + '">' + esc(e.t) + (e.n > 1 ? " <b>×" + e.n + "</b>" : "") + "</span>").join("") + "</div>";
+    }
+    if (bonne) h += '<div class="ec-mot">' + esc(q.mot) + ' <small>' + pct(rep.justes, rep.total) + " % de réponses justes</small></div>";
+    return h;
+  }
+  if (q.choix) h += '<div class="ec-c">' + q.choix.map((txt, k) => {
+    const p = pct(rep.n[k], rep.total), bon = bonne && q.b.includes(k);
+    return '<div class="ec-l' + (bon ? " bon" : bonne ? " terne" : "") + '"><span class="l">' + (k === q.jnsp ? "?" : Q.LETTRES[k]) + '</span><div class="b"><i style="width:' + (voir ? p : 0) + '%"></i><span>' + txt + '</span></div><span class="p">' + (voir ? p + " %" : "") + "</span></div>";
+  }).join("") + "</div>";
+  else if (voir && q.t === "num") h += '<div class="ec-libres">' + rep.reps.map(r => "<span>" + esc(r.j ? "?" : nbFr(r.n)) + "</span>").join("") + "</div>"
+    + (bonne ? '<div class="ec-expl">Attendu : ' + esc(nbFr(q.num.v)) + " " + esc(q.num.u || "") + " — " + pct(rep.justes, rep.total) + " % de réponses justes</div>" : "");
+  else if (voir && q.t === "libre") h += '<div class="ec-libres">' + rep.reps.map(r => "<span>" + esc(r.j ? "?" : r.x) + "</span>").join("") + "</div>";
+  if (bonne && q.expl) h += '<div class="ec-expl">' + q.expl + "</div>";
+  return h;
+}
+/* v65.24 : l'écran ne se redessine qu'une fois par image, et seulement ce qui change (les figures déjà
+   déchiffrées restent en place, les barres glissent au lieu de clignoter) */
+function planifierEcran() {
+  if (planifierEcran.t) return;
+  planifierEcran.t = requestAnimationFrame(() => { planifierEcran.t = 0; rendreEcran(); });
+}
+function poser(z, html) {
+  html = html.replace(/data-nrd-src=(["'])([^"']+)\1/g, 'data-nrd-src=$1$2$1 data-orig=$1$2$1');
+  if (html === poser.dernier && z.firstChild) return;
+  poser.dernier = html;
+  const t = document.createElement("template"); t.innerHTML = html;
+  if (!z.firstChild) z.appendChild(t.content); else fondre(z, t.content);
+  if (ND && P.seance && P.seance.fil && !poser.images) { poser.images = true; ND.surveillerImages(z, P.seance.fil); }
+}
+function fondre(a, b) {
+  const bn = [...b.childNodes];
+  bn.forEach((y, i) => {
+    const x = a.childNodes[i];
+    if (!x) { a.appendChild(y); return; }
+    if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { a.replaceChild(y, x); return; }
+    if (x.nodeType === 3 || x.nodeType === 8) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; return; }
+    if (x.nodeType !== 1) { a.replaceChild(y, x); return; }
+    if (x.nodeName === "IMG" && x.getAttribute("data-orig") && x.getAttribute("data-orig") === y.getAttribute("data-orig")) return;
+    if (x.isEqualNode(y)) return;
+    if (x.nodeName === "svg" || x.nodeName === "IMG") { a.replaceChild(y, x); return; }
+    for (const at of [...x.attributes]) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
+    for (const at of [...y.attributes]) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+    fondre(x, y);
+  });
+  while (a.childNodes.length > bn.length) a.removeChild(a.lastChild);
 }
 function brancherEcran() {
   const b = (id, f) => { const x = $(id); if (x) x.onclick = () => { f(); rendreEcran(); }; };
-  $("ecran").querySelectorAll("[data-vue]").forEach(x => x.onclick = () => { P.vueEcran = x.dataset.vue; rendreEcran(); });
+  $("ecran").querySelectorAll("[data-vue]").forEach(x => x.onclick = () => { P.vueEcran = x.dataset.vue; P.analyseVoir = false; rendreEcran(); });
+  $("ecran").querySelectorAll("[data-an]").forEach(x => x.onclick = () => { P.vueEcran = "analyse"; P.analyseI = +x.dataset.an; P.analyseVoir = false; rendreEcran(); });
+  b("an-prec", () => { P.analyseI--; P.analyseVoir = false; });
+  b("an-suiv", () => { P.analyseI++; P.analyseVoir = false; });
+  b("an-voir", () => { P.analyseVoir = !P.analyseVoir; });
   b("ec-texte", () => reglage("direct.ecranTexte", reglage("direct.ecranTexte") !== "non" ? "non" : "oui"));
   b("ec-noms", () => reglage("direct.ecranNoms", reglage("direct.ecranNoms") !== "non" ? "non" : "oui"));
   b("ec-juste", () => reglage("direct.ecranJuste", reglage("direct.ecranJuste") !== "non" ? "non" : "oui"));
@@ -733,8 +852,12 @@ document.querySelectorAll("nav.bas button").forEach(b => b.addEventListener("cli
 $("ouvrir-ecran").onclick = () => window.open("direct.html?ecran=" + encodeURIComponent(CLASSE), "ecran-direct");
 
 garde($("verrou")).then(async () => {
-  try { R = await eleves(); } catch (e) { R = { classes: {}, eleves: [] }; toast("Liste des élèves illisible : les prénoms seuls s'afficheront."); }
-  try { P.comptes = await comptes(); } catch (e) { P.comptes = []; }
+  /* v65.24 : la liste des élèves et les comptes se lisent en même temps (et, pour l'écran, pendant que la séance arrive) */
+  const listes = Promise.all([
+    eleves().then(r => { R = r; }, () => { R = { classes: {}, eleves: [] }; if (!ECRAN) toast("Liste des élèves illisible : les prénoms seuls s'afficheront."); }),
+    comptes().then(c => { P.comptes = c; }, () => { P.comptes = []; })
+  ]);
+  if (!ECRAN) await listes;
   const classes = Object.values(CLASSES_DE).flat();
   let c = ECRAN && classes.includes(ECRAN) ? ECRAN : reglage("direct.classe");
   if (!classes.includes(c)) c = classes[0];
@@ -745,5 +868,12 @@ garde($("verrou")).then(async () => {
     $("classe").onchange = ev => { P.brouillon = null; P.vueArchive = null; suivreClasse(ev.target.value).then(() => { if ($("v-preparer").classList.contains("on")) rendrePreparer(); }); };
   }
   await suivreClasse(c);
+  if (ECRAN) {
+    listes.then(() => rendreTout());
+    document.addEventListener("keydown", ev => {
+      const id = { ArrowRight: "an-suiv", ArrowLeft: "an-prec", " ": "an-voir" }[ev.key], b = id && $(id);
+      if (b && !b.disabled) { ev.preventDefault(); b.click(); }
+    });
+  }
 });
 window.__DIRECT_PROF = { P, Q };

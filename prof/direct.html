@@ -49,6 +49,12 @@
 .libres{display:flex;flex-direction:column;gap:5px;margin:8px 0}
 .libres div{border:1px solid var(--bord);border-radius:9px;padding:6px 9px;font-size:14px}
 .libres div b{font-size:12px;color:var(--gris);display:block}
+.libres div.ok{border-color:var(--vert);background:#2e7d3212}.libres div.ko{border-color:#c0392b55}
+.libres div small{color:var(--gris)}
+ol.indices{margin:6px 0 10px;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+ol.indices li{color:var(--gris);opacity:.55}ol.indices li.vu{color:inherit;opacity:1}
+ol.indices li small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--gris)}
+.chs{display:flex;flex-direction:column;gap:4px;margin:6px 0 10px}.chs small{color:var(--gris)}
 .grille-r{overflow-x:auto}
 .grille-r table{font-size:13px}
 .grille-r td.c{text-align:center;font-weight:700;min-width:30px}
@@ -73,14 +79,25 @@ body.ecran header,body.ecran nav.bas{display:none}
 .ec-q .e{font-size:2.6vw;font-weight:650;line-height:1.3;margin:0 0 1.6vw}
 .ec-q .e img{max-height:40vh;max-width:100%;background:#fff;border-radius:10px}
 .ec-c{display:flex;flex-direction:column;gap:1vw}
-.ec-l{display:grid;grid-template-columns:3.4vw 1fr 7vw;gap:1vw;align-items:center;font-size:2vw}
+.ec-l{display:grid;grid-template-columns:3.4vw 1fr 6vw;gap:1vw;align-items:center;font-size:2vw}
 .ec-l .l{font-weight:800;color:#9fc3ff;text-align:center;font-size:2.2vw}
 .ec-l .b{position:relative;background:#1d2a3a;border-radius:1vw;min-height:4.2vw;overflow:hidden}
 .ec-l .b i{position:absolute;left:0;top:0;bottom:0;background:#2f7fc188;transition:width .5s}
 .ec-l .b span{position:relative;display:block;padding:.8vw 1.2vw}
-.ec-l .p{font-weight:800;text-align:right;font-variant-numeric:tabular-nums}
+.ec-l .p{font-weight:700;font-size:1.5vw;color:#c9d6e5;text-align:right;font-variant-numeric:tabular-nums}
 .ec-l.bon .l{color:#7fe0a8}.ec-l.bon .b{outline:.3vw solid #4cc38a}.ec-l.bon .b i{background:#2e9d5f99}
 .ec-l.terne{opacity:.45}
+.ec-liste{gap:.5vw}
+.ec-l.qli{grid-template-columns:2.6vw 1fr 5vw;font-size:1.35vw}
+.ec-l.qli .l{font-size:1.4vw}
+.ec-l.qli .b{min-height:2.6vw;border-radius:.7vw}
+.ec-l.qli .b span{padding:.45vw 1vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ec-l.qli .p{font-size:1.25vw}
+.ec-l[data-an]{cursor:pointer}.ec-l[data-an]:hover .b{outline:.15vw solid #3a4a5e}
+.ec-num{font-size:1.4vw!important;margin:0 0 .8vw!important}
+.ec-ok{color:#7fe0a8}
+.ec-bas button.fort{background:#2e9d5f;border-color:#2e9d5f;color:#fff}
+.ec-bas button:disabled{opacity:.35;cursor:default}
 .ec-qr{flex:none;width:24vw;text-align:center;font-size:1.4vw;color:#c9d6e5}
 .ec-qr svg{width:100%;height:auto;background:#fff;border-radius:1vw;padding:1vw;box-sizing:border-box}
 .ec-qr code{display:block;margin-top:.6vw;font-size:1.2vw;word-break:break-all;color:#fff}
@@ -93,6 +110,12 @@ body.ecran header,body.ecran nav.bas{display:none}
 .ec-b{display:flex;gap:.6vw}
 .ec-bas button.on{background:#2f7fc1;color:#fff;border-color:#2f7fc1}
 .ec.vt{height:100vh}
+.ec-ind{list-style:none;margin:0 0 1.2vw;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(26vw,1fr));gap:.6vw}
+.ec-ind li{background:#1d2a3a;border-radius:.8vw;padding:.55vw 1vw;font-size:1.75vw;line-height:1.25;animation:ec-ap .4s}
+.ec-ind li small{display:block;font-size:.95vw;color:#9fc3ff;text-transform:uppercase;letter-spacing:.06em}
+@keyframes ec-ap{from{opacity:0;transform:translateY(.6vw)}}
+.ec-libres span.ok{background:#2e9d5f}.ec-libres span.ko{background:#7a2a24}
+.ec-mot{margin-top:1vw;font-size:3vw;font-weight:800;color:#7fe0a8}.ec-mot small{font-size:1.4vw;color:#c9d6e5;font-weight:500;margin-left:1vw}
 .course{display:flex;flex-direction:column;gap:6px;margin:4px 0 8px}
 .course .piste{display:grid;grid-template-columns:minmax(110px,22%) 1fr 56px;gap:10px;align-items:center}
 .course .nom{font-weight:650;color:var(--c);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -151,7 +174,7 @@ body.ecran header,body.ecran nav.bas{display:none}
 <script src="../commun/donnees.js?v=64.2"></script>
 <script src="../commun/qrcode.js?v=65.14"></script>
 <script type="module">
-import("./direct.js?v=65.22").catch(function (e) {
+import("./direct.js?v=65.25").catch(function (e) {
   console.error(e);
   document.querySelector("main").innerHTML = '<div class="panne"><b>Page indisponible</b><p>Le service de connexion '
     + '(Firebase, chargé depuis www.gstatic.com) ne répond pas : vérifier le réseau, puis recharger la page.</p></div>';

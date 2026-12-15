@@ -13,14 +13,14 @@
                                         réponses tant qu'elles ne sont pas montrées (formatif : avec)
      direct/{classe}/reponses/{uid}     les réponses de l'élève (écrites par lui seul, séance ouverte)
    ===================================================================== */
-import * as Q from "./direct-commun.js?v=65.22";
+import * as Q from "./direct-commun.js?v=65.25";
 
 const SDK = "https://www.gstatic.com/firebasejs/10.12.2/";
 const $ = id => document.getElementById(id);
 const app = $("app");
 const esc = Q.esc;
 const S = { NC: null, et: null, F: null, db: null, seance: null, chargee: false, moi: null, vue: 0, brouillon: {},
-            erreur: "", ecritureEnCours: false, attente: false, confirmerFin: false, ecouteSeance: null };
+            erreur: "", ecritureEnCours: false, attente: false, confirmerFin: false, ecouteSeance: null, indices: {} };
 
 /* ------------------------------------------------------------------ utilitaires */
 function typo(html) {
@@ -75,7 +75,7 @@ function ecouter() {
     const avant = S.seance;
     S.seance = snap.exists() ? Q.seancePropre(snap.data()) : null;
     S.chargee = true; S.erreur = "";
-    if (S.seance && S.seance.sid && (!S.moi || S.moi.sid !== S.seance.sid)) { S.moi = vierge(S.seance.sid); S.brouillon = {}; S.vue = 0; S.confirmerFin = false; ecrireLocal(); }
+    if (S.seance && S.seance.sid && (!S.moi || S.moi.sid !== S.seance.sid)) { S.moi = vierge(S.seance.sid); S.brouillon = {}; S.indices = {}; S.vue = 0; S.confirmerFin = false; ecrireLocal(); }
     if (S.seance && avant && S.seance.cour !== avant.cour) S.brouillon = {};
     if (S.seance && avant && avant.sid === S.seance.sid && avant.mode !== "rythme" && S.seance.mode === "rythme") {
       /* le professeur laisse la classe avancer seule : on reprend à la première question sans réponse */
@@ -257,6 +257,18 @@ function carteQuestion(i, q) {
     if (ouv) h += '<button type="button" class="principal d-env" id="valider" data-i="' + i + '">' + (r ? "Changer ma réponse" : "Valider") + "</button>"
       + '<p class="d-etat">Écris un nombre : 1,2e7 ou 1,2 x 10^7 pour 1,2 × 10<sup>7</sup>.</p>';
     if (cor) h += Q.juste(q, r) ? '<p class="d-etat ok">Juste ✓</p>' : '<p class="d-etat ko">Attendu : ' + esc(String(q.num.v).replace(".", ",")) + " " + esc(q.num.u || "") + "</p>";
+  } else if (q.t === "mot") {
+    /* v65.25 : mot mystère, l'ardoise de l'élève. Piloté : les indices dévoilés par le professeur ;
+       à son rythme : l'élève dévoile lui-même l'indice suivant (le nombre d'indices vus part avec la réponse) */
+    const tous = q.indices || [], k = pilote() || cor ? tous.length : Math.min(tous.length, Math.max(S.indices[i] || 1, r && r.k ? r.k : 0));
+    h += '<ol class="d-ind">' + tous.slice(0, k).map(x => "<li><small>" + esc(x.type) + "</small>" + esc(x.texte) + "</li>").join("") + "</ol>";
+    if (!pilote() && ouv && k < tous.length) h += '<button type="button" class="secondaire-bouton d-plus" id="indice-plus" data-i="' + i + '">Un autre indice (' + (k + 1) + " / " + tous.length + ")</button>";
+    const v = S.brouillon["mot" + i] !== undefined ? S.brouillon["mot" + i] : r && r.x ? r.x : "";
+    h += '<div class="d-champ d-ardoise"><input id="champ" maxlength="120" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Écris le mot" value="' + esc(v) + '"' + (ouv ? "" : " disabled") + ' aria-label="Ta réponse"></div>';
+    if (ouv) h += '<button type="button" class="principal d-env" id="valider" data-i="' + i + '" data-k="' + k + '">' + (r ? "Changer ma réponse" : "Valider") + "</button>"
+      + '<p class="d-etat">Accents, majuscules et pluriel ne comptent pas.</p>';
+    if (cor) h += Q.juste(q, r) ? '<p class="d-etat ok">Juste ✓' + (r && r.x && Q.motNormal(r.x) !== Q.motNormal(q.mot) ? " (on écrit « " + esc(q.mot) + " »)" : "") + "</p>"
+      : '<p class="d-etat ko">' + (r ? "Le mot était" : "Pas de réponse. Le mot était") + " « " + esc(q.mot) + " ».</p>";
   } else {
     const v = r && r.x ? r.x : "";
     h += '<div class="d-champ"><textarea id="champ" maxlength="300"' + (ouv ? "" : " disabled") + ' aria-label="Ta réponse">' + esc(v) + "</textarea></div>";
@@ -306,11 +318,14 @@ function brancher() {
       const n = Q.lireNombre(t);
       if (!isFinite(n)) { S.erreur = "« " + t + " » n'est pas un nombre. Exemple : 1,2e7"; rendre(); return; }
       repondre(i, { n });
-    } else repondre(i, { x: t.slice(0, 300) });
+    } else if (q.t === "mot") { delete S.brouillon["mot" + i]; repondre(i, { x: t.slice(0, 120), k: +v.dataset.k || 1 }); }
+    else repondre(i, { x: t.slice(0, 300) });
     champ.blur();
   };
   const c = $("champ");
   if (c && c.tagName === "INPUT") c.onkeydown = e => { if (e.key === "Enter" && v) v.click(); };
+  const ip = $("indice-plus");
+  if (ip) ip.onclick = () => { const i = +ip.dataset.i, ch = $("champ"); if (ch && ch.value) S.brouillon["mot" + i] = ch.value; S.indices[i] = (S.indices[i] || 1) + 1; rendre(); };
   const rd = $("rendre"); if (rd) rd.onclick = () => { S.confirmerFin = true; rendre(); };
   const rn = $("rendre-non"); if (rn) rn.onclick = () => { S.confirmerFin = false; rendre(); };
   const ro = $("rendre-ok"); if (ro) ro.onclick = () => { S.moi.fini = true; S.confirmerFin = false; envoyer(); rendre(); window.scrollTo(0, 0); };

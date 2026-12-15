@@ -25,7 +25,7 @@
    Tout se fait sur l'appareil : rien n'est envoyé.
    ===================================================================== */
 
-export const TYPES = { qcu: "Choix unique", qcm: "Choix multiples", vf: "Vrai ou faux", num: "Valeur numérique", libre: "Réponse courte" };
+export const TYPES = { qcu: "Choix unique", qcm: "Choix multiples", vf: "Vrai ou faux", num: "Valeur numérique", libre: "Réponse courte", mot: "Mot mystère" };
 export const LETTRES = "ABCDEFGH";
 
 export const esc = s => String(s === undefined || s === null ? "" : s)
@@ -71,24 +71,32 @@ export function normaliser(x) {
   if (t === "num" && x.num && isFinite(Number(x.num.v))) {
     q.num = { v: Number(x.num.v), tol: Math.min(Math.max(Number(x.num.tol) || 0, 0), 1), u: String(x.num.u || "").slice(0, 30) };
   } else if (t === "num" && x.num && x.num.u) q.num = { u: String(x.num.u).slice(0, 30) };
+  if (t === "mot") {
+    /* v65.25 : mot mystère (version inversée du jeu) : indices dévoilés un à un, réponse tapée sur « l'ardoise » */
+    q.indices = (Array.isArray(x.indices) ? x.indices : []).map(c => typeof c === "string" ? { type: "Indice", texte: c } : c)
+      .filter(c => c && c.texte).map(c => ({ type: String(c.type || "Indice").slice(0, 40), texte: String(c.texte).slice(0, 400) })).slice(0, 15);
+    if (x.mot) q.mot = String(x.mot).slice(0, 120);
+  }
   if (x.expl) q.expl = String(x.expl).slice(0, 4000);
   return q;
 }
 /* ce que l'élève peut voir avant la correction : ni bonnes réponses, ni explication, ni valeur attendue */
-export function sansReponse(q) {
+export function sansReponse(q, indices) {
   const r = { t: q.t, q: q.q };
+  if (q.t === "mot") r.indices = (q.indices || []).slice(0, indices === undefined ? undefined : Math.max(1, indices));
   if (q.choix) r.choix = q.choix.slice();
   if (q.jnsp !== undefined) r.jnsp = q.jnsp;
   if (q.t === "num" && q.num && q.num.u) r.num = { u: q.num.u };
   return r;
 }
-export const connue = q => q && (q.t === "libre" ? false : q.t === "num" ? !!(q.num && isFinite(q.num.v)) : Array.isArray(q.b) && q.b.length > 0);
+export const connue = q => q && (q.t === "libre" ? false : q.t === "mot" ? !!q.mot : q.t === "num" ? !!(q.num && isFinite(q.num.v)) : Array.isArray(q.b) && q.b.length > 0);
 
 /* juste (true), faux (false), ou non noté (null : réponse courte, ou bonne réponse pas connue) */
 export function juste(q, r) {
   if (!q || !connue(q)) return null;
   if (!r) return false;
   if (r.j) return false;
+  if (q.t === "mot") return accepte(r.x, q.mot);
   if (q.t === "num") {
     const x = typeof r.n === "number" ? r.n : lireNombre(r.n);
     if (!isFinite(x)) return false;
@@ -114,7 +122,7 @@ export function texteReponse(q, r) {
   if (!r) return "";
   if (r.j) return "je ne sais pas";
   if (q.t === "num") return r.n === undefined ? "" : String(r.n).replace(".", ",");
-  if (q.t === "libre") return String(r.x || "");
+  if (q.t === "libre" || q.t === "mot") return String(r.x || "");
   return (Array.isArray(r.c) ? r.c : []).slice().sort((a, b) => a - b).map(i => LETTRES[i] || "?").join("");
 }
 /* une réponse d'élève propre (de la base) */
@@ -124,6 +132,7 @@ export function reponsePropre(q, r) {
   if (r.j) return { j: 1, t };
   if (q.t === "num") { const n = typeof r.n === "number" ? r.n : lireNombre(r.n); return isFinite(n) ? { n, t } : null; }
   if (q.t === "libre") { const x = String(r.x || "").slice(0, 300).trim(); return x ? { x, t } : null; }
+  if (q.t === "mot") { const x = String(r.x || "").slice(0, 120).trim(); return x ? Object.assign({ x, t }, Number.isInteger(r.k) && r.k > 0 ? { k: r.k } : {}) : null; }
   const n = (q.choix || []).length;
   const c = (Array.isArray(r.c) ? r.c : []).map(Number).filter(i => Number.isInteger(i) && i >= 0 && i < n);
   return c.length ? { c: [...new Set(c)], t } : null;
@@ -322,4 +331,64 @@ export function equipeDe(course, uid) {
   if (Object.prototype.hasOwnProperty.call(course.eq, uid)) return course.eq[uid];
   let x = 2166136261; for (const ch of String(uid)) { x ^= ch.charCodeAt(0); x = Math.imul(x, 16777619) >>> 0; }
   return x % course.n;
+}
+
+/* ------------------------------------------------------------------ mot mystère (mêmes règles que jeux/mot-mystere.js) */
+function sansAccents(s) { return String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/œ/g, "oe").replace(/æ/g, "ae"); }
+/* « Les pressions absolues » → « pression absolue » : minuscules, sans accents ni ponctuation, sans article, sans s/x final */
+export function motNormal(s) {
+  let t = sansAccents(s).replace(/[^a-z0-9]+/g, " ").trim();
+  t = t.replace(/^(le|la|les|l|un|une|des|du|de la|d)\s+/, "");
+  return t.split(" ").map(m => m.length > 3 ? m.replace(/[sx]$/, "") : m).join(" ");
+}
+function distance(a, b) {
+  const d = [];
+  for (let i = 0; i <= a.length; i++) d[i] = [i];
+  for (let j = 0; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+/* accents, majuscules, article et pluriel ignorés ; une faute tolérée dès 5 lettres, deux dès 10 */
+export function accepte(reponse, mot) {
+  const a = motNormal(reponse || ""), b = motNormal(mot || "");
+  if (!a || !b) return false;
+  if (a === b || a.replace(/ /g, "") === b.replace(/ /g, "")) return true;
+  return distance(a, b) <= (b.length >= 10 ? 2 : b.length >= 5 ? 1 : 0);
+}
+const VAR = { a: "[aàâä]", e: "[eéèêë]", i: "[iîï]", o: "[oôö]", u: "[uùûü]", c: "[cç]", y: "[yÿ]" };
+function masquer(texte, mot) {
+  let res = String(texte);
+  motNormal(mot).split(" ").forEach(t => {
+    if (t.length < 4) return;
+    const racine = t.slice(0, Math.max(4, t.length - 2));
+    const motif = racine.split("").map(c => VAR[c] || c.replace(/[^a-z0-9]/g, "\\$&")).join("");
+    try { res = res.replace(new RegExp("(^|[^\\p{L}])" + motif + "\\p{L}*", "giu"), "$1…"); } catch (e) { }
+  });
+  return res;
+}
+/* une liste du jeu (une ligne par mot : mot | interdits | rappel | indice ; indice) */
+export function lireMots(texte) {
+  const mots = [];
+  String(texte || "").split(/\r?\n/).forEach(l => {
+    l = l.trim();
+    if (!l || l[0] === "#") return;
+    const p = l.split("|").map(x => x.trim()), dec = (x, sep) => (x || "").split(sep).map(y => y.trim()).filter(Boolean);
+    if (p[0]) mots.push({ mot: p[0], interdits: dec(p[1], /[,;]/), rappel: p[2] || "", indices: dec(p[3], ";") });
+  });
+  return mots;
+}
+/* les indices, du plus difficile au plus facile, comme dans le jeu : indices écrits, rappel du cours,
+   mots associés, puis l'initiale et le nombre de lettres */
+export function indicesMot(m) {
+  const t = [];
+  m.indices.forEach(x => t.push({ type: "Indice", texte: masquer(x, m.mot) }));
+  if (m.rappel) t.push({ type: "Ce que dit le cours", texte: masquer(m.rappel, m.mot) });
+  m.interdits.forEach(x => { const y = masquer(x, m.mot); if (/[\p{L}\d]/u.test(y.replace(/…/g, ""))) t.push({ type: "Mot associé", texte: y }); });
+  const lettres = sansAccents(m.mot).replace(/[^a-z0-9]/g, "").length, nb = m.mot.trim().split(/[\s'’-]+/).length;
+  t.push({ type: "Dernier indice", texte: "Commence par « " + m.mot.trim().charAt(0).toUpperCase() + " », " + lettres + " lettres" + (nb > 1 ? " en " + nb + " mots" : "") });
+  return t;
+}
+export function questionMot(m) {
+  return normaliser({ t: "mot", q: "Quel est le mot mystère ?", mot: m.mot, indices: indicesMot(m), expl: m.rappel ? texteVersHtml(m.rappel) : "" });
 }

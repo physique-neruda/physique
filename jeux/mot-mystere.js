@@ -248,7 +248,8 @@
     } else if (r.formule === "animateur" || r.formule === "deux") {
       o = r.formule === "deux" ? "Fais deviner un maximum de mots à ton partenaire" + (r.duree ? " en " + duree(r.duree) : "") + ", puis échangez."
         : "Par groupes : faites deviner un maximum de mots" + (r.duree ? " en " + duree(r.duree) : "") + ", puis changez d'animateur.";
-      li = [(r.formule === "deux" ? "Tu tiens" : "L'animateur tient") + " le téléphone " + (r.front ? "sur son front, écran vers les autres." : "à plat, écran vers soi : lui seul voit le mot."),
+      li = [r.front ? "Celui qui devine pose le téléphone sur son front, écran vers les autres : il ne voit pas le mot."
+          : (r.formule === "deux" ? "Tu tiens" : "L'animateur tient") + " le téléphone à plat, écran vers soi : lui seul voit le mot.",
         r.front ? "Ceux qui voient l'écran font deviner. Tête vers le bas : trouvé. Tête en arrière : passer."
           : "Il fait deviner le mot sans dire les mots barrés, puis touche <b>Trouvé</b> ou <b>Passer</b>.",
         '<b class="oui">Permis</b> : ' + PERMIS, '<b class="non">Interdit</b> : ' + INTERDIT];
@@ -287,7 +288,7 @@
     var q = new URLSearchParams();
     if (classeChoisie === "perso") q.set("liste", versB64($("perso").value));
     else { q.set("classe", classeChoisie); q.set("ch", chapitresCoches().join(",")); }
-    q.set("mode", "deux"); q.set("duree", String(r.duree)); q.set("interdits", r.interdits ? "1" : "0"); q.set("go", "1");
+    q.set("mode", "deux"); q.set("duree", String(r.duree)); q.set("interdits", r.interdits ? "1" : "0"); if (r.front) q.set("front", "1"); q.set("go", "1");
     return location.href.split(/[?#]/)[0].replace(/mot-mystere\.html$/, "") + "mot-mystere-solo.html?" + q.toString();
   }
   function dessinerQr(cv, texte) {
@@ -781,6 +782,7 @@
   if (params.get("formule")) setFormule(params.get("formule"));
   ["duree", "nbMots", "equipes", "objectif", "tabou"].forEach(function (k) { if (params.get(k) != null && $(k)) $(k).value = params.get(k); });
   if (params.get("interdits") != null && $("interdits")) $("interdits").checked = params.get("interdits") !== "0";
+  if (params.get("front") != null && $("front")) $("front").checked = params.get("front") === "1";
   majVisibilite();
 
   var depart;

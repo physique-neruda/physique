@@ -423,3 +423,35 @@ Un `id` déjà publié en fichier est refusé. Tests : `node --test entrainement
   est public, l'activité n'y est pas en clair) ; elle s'importe avec la fonction de la v65.21 : Activités guidées ›
   Réglages › « Importer une activité » › `bts-et.epreuve-tp03_v2.json`. Adresse élève (QR code de la feuille) :
   `activites/guidee.html?a=bts-et.epreuve-tp03` (le site cherche le .enc puis la base).
+
+## v65.24 (15 décembre 2026) : écran du vidéoprojecteur plus rapide, vue Correction
+
+- **Ouverture plus rapide** : la liste des élèves n'est plus téléchargée deux fois (celle lue pour vérifier le code
+  enseignant sert directement, `socle.js`) ; l'écran s'abonne à la séance sans attendre la liste des élèves, les comptes
+  ni le questionnaire chiffré (ils arrivent en même temps et complètent l'affichage) ; « Ouverture de la séance… » au lieu
+  de « Pas de séance » pendant le chargement.
+- **Mise à jour en place** : l'écran se redessine au plus une fois par image et ne remplace que ce qui change (figures
+  déchiffrées gardées, barres qui glissent, plus de clignotement) ; QR code calculé une fois ; les figures ne sont plus
+  surveillées à nouveau à chaque réponse.
+- **Pourcentages réduits** en vue Question ; à son rythme, la réussite par question est une liste compacte et chaque
+  ligne ouvre sa correction.
+- **Vue « Correction »** (comme le rapport de Socrative) : bouton Correction en bas de l'écran ou « Correction au
+  vidéoprojecteur ↗ » sur la page prof (`&vue=analyse`). Une question à la fois : énoncé, part de la classe pour chaque
+  proposition (valeurs ou textes donnés pour les questions ouvertes), « Montrer la réponse » (bonne réponse en vert,
+  explication, % de réponses justes), Précédente / Suivante. Clavier : flèches ← →, espace = montrer/cacher la réponse.
+
+## v65.25 (15 décembre 2026) : Mot mystère en Questions en direct (version inversée, ardoise sur le téléphone)
+
+- **Nouveau type de question « Mot mystère »** (`t: "mot"`, `mot`, `indices: [{type, texte}]`) : la version inversée du jeu
+  `jeux/mot-mystere.html`, mais chaque élève tape sa réponse sur son téléphone (son « ardoise »), depuis Mon espace.
+  Réponse acceptée comme dans le jeu : accents, majuscules, article et pluriel ignorés, une faute tolérée dès 5 lettres
+  (deux dès 10). Fonctions `lireMots`, `indicesMot`, `questionMot`, `accepte`, `motNormal` dans `direct-commun.js`.
+- **Préparer › « Mot mystère »** : cocher un ou plusieurs chapitres des listes du jeu (`jeux/mots/mots-<filière>.js`),
+  choisir le nombre de mots (tirés au hasard) ; chaque mot devient une question avec les indices du jeu (indices écrits,
+  rappel du cours, mots associés, initiale et nombre de lettres ; le mot est masqué dans les indices). Le questionnaire
+  peut s'enregistrer dans « Mes questionnaires ».
+- **Piloté (conseillé)** : bouton « Indice suivant (k / n) » ; la séance publiée ne contient que les indices dévoilés
+  (`indice` dans `direct/{classe}`), jamais le mot avant la correction. Page prof : réponses nommées en vert/rouge avec
+  l'indice où l'élève a répondu. Écran : indices en grand, puis réponses regroupées (« pression ×12 ») et le mot.
+- **À son rythme** : l'élève dévoile lui-même « Un autre indice » ; le nombre d'indices vus part avec la réponse (`k`).
+- Tableau, course et vue Correction fonctionnent aussi avec ce type. Aucune règle Firestore à changer.

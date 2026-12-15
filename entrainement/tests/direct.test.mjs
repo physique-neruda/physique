@@ -51,3 +51,16 @@ test("réponses venues de la base : nettoyées", () => {
   assert.equal(Q.reponsePropre(q, { c: [7] }), null);
   assert.deepEqual(Q.reponsePropre(q, { c: [1, 1], t: 3 }), { c: [1], t: 3 });
 });
+
+test("v65.25 : mot mystère (indices, réponse tolérante, rien de caché qui fuit)", () => {
+  const m = Q.lireMots("Pression | pascal, Pa, force | p = F/S ; la pression s'exprime en pascals | elle augmente avec la profondeur")[0];
+  const q = Q.questionMot(m);
+  assert.equal(q.t, "mot"); assert.equal(q.mot, "Pression");
+  assert.ok(q.indices.length >= 4 && q.indices.every(x => !/pression/i.test(x.texte)), "le mot est masqué dans les indices");
+  assert.equal(Q.juste(q, { x: "PRESSIONS" }), true);
+  assert.equal(Q.juste(q, { x: "la presion" }), true);
+  assert.equal(Q.juste(q, { x: "force" }), false);
+  const pub = Q.sansReponse(q, 2);
+  assert.equal(pub.mot, undefined); assert.equal(pub.indices.length, 2);
+  assert.deepEqual(Q.reponsePropre(q, { x: " pression ", k: 3, t: 5 }), { x: "pression", t: 5, k: 3 });
+});

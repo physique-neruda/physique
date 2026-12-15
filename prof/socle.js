@@ -86,6 +86,7 @@ export function reglage(k, v) {            // petites préférences de l'apparei
 }
 
 // ------------------------------------------------------------------ clé de l'espace enseignant
+let ELEVES_LU = null;      // v65.24 : {cle, d} la liste des élèves lue lors de la vérification du code
 let K = null;              // {prive, fichiers, donnees, ids}
 const ecouteurs = [];
 function prevenir() { for (const f of ecouteurs) { try { f(etat()); } catch (e) { console.warn(e); } } }
@@ -131,7 +132,7 @@ async function installer(brut) {
     ids: await s.importKey("raw", ki, { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
   };
   // vérification : la liste des élèves doit se déchiffrer avec cette clé
-  await lireFichierPrive(k, "donnees/eleves.json");
+  ELEVES_LU = { cle: k.prive, d: await lireFichierPrive(k, "donnees/eleves.json") };
   K = k;
   return k;
 }
@@ -141,7 +142,7 @@ async function restaurerCle() {
   // v64 : le coffre ne garde des clés que si « Garder sur cet appareil » était coché ; sans cela, l'onglet
   // seulement (trace de sessionStorage). Un ancien coffre « lié à l'onglet » (v62-v63) est effacé.
   if (v && v.sel === PROF.sel && v.prive && v.donnees && v.garder) {
-    try { await lireFichierPrive(v, "donnees/eleves.json"); K = { prive: v.prive, fichiers: v.fichiers, donnees: v.donnees, ids: v.ids }; return; }
+    try { ELEVES_LU = { cle: v.prive, d: await lireFichierPrive(v, "donnees/eleves.json") }; K = { prive: v.prive, fichiers: v.fichiers, donnees: v.donnees, ids: v.ids }; return; }
     catch (e) { if (e && e.message === "absent") return; }
   }
   if (v) await coffreEcrire(null);
@@ -289,7 +290,9 @@ let ELEVES = null;
 /* {classes: {code: {libelle, groupes}}, eleves: [{id, nom, prenom, affiche, classe, groupe, photo}]} */
 export async function eleves() {
   if (!ELEVES) {
-    const d = await lireDonnees("eleves.json");
+    /* v65.24 : la liste déjà déchiffrée pour vérifier le code enseignant sert directement (un seul téléchargement) */
+    const d = ELEVES_LU && K && ELEVES_LU.cle === K.prive ? ELEVES_LU.d : await lireDonnees("eleves.json");
+    ELEVES_LU = null;
     d.eleves.sort((a, b) => (a.nom + " " + a.prenom).localeCompare(b.nom + " " + b.prenom, "fr"));
     ELEVES = d;
   }

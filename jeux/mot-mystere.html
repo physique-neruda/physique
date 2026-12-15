@@ -31,7 +31,7 @@
       <label><input type="radio" name="formule" value="dos" checked><span><b>Dos au tableau</b>
         <small>Un élève tourne le dos à l'écran ; la classe lui fait deviner. Vous validez au clavier ou à la télécommande.</small></span></label>
       <label><input type="radio" name="formule" value="animateur"><span><b>Téléphone de l'animateur</b>
-        <small>Par groupes : un élève lit le mot sur un téléphone tenu à plat et le fait deviner. QR code projeté.</small></span></label>
+        <small>Par groupes : un élève lit le mot sur un téléphone tenu à plat et le fait deviner, ou (option) le téléphone se pose sur le front et l'inclinaison valide. QR code projeté.</small></span></label>
       <label><input type="radio" name="formule" value="inverse"><span><b>Version inversée</b>
         <small>Les indices s'affichent un par un ; les équipes écrivent la réponse sur ardoise. Moins d'indices, plus de points.</small></span></label>
     </div>
@@ -81,6 +81,7 @@
         </select>
       </label>
       <label class="case" data-pour="dos animateur"><input type="checkbox" id="interdits" checked> Afficher les mots interdits</label>
+      <label class="case" data-pour="animateur"><input type="checkbox" id="front"> Téléphone sur le front, comme le vrai « devine tête » (pencher la tête en avant : trouvé ; en arrière : passer)</label>
       <label class="case"><input type="checkbox" id="son" checked> Sons</label>
     </div>
     <div class="actions">
