@@ -172,3 +172,15 @@ compte élève.
   texte, notation ; partagé avec `prof/direct.js`. Tests : `node --test entrainement/tests/direct.test.mjs`.
 - `../commun/bandeau-direct.js` : chargé après `compte.js` par l'accueil et par « Mon espace » ; bandeau « Questionnaire
   en cours » vers `direct.html` tant qu'une séance de la classe est ouverte.
+
+## v65.30 (16 décembre 2026) : « Cahier de textes »
+
+- Premier bloc de « Mon espace » (élève connecté ; ni invité, ni prof, ni collègue), caché tant que rien n'est publié
+  pour la classe. `compte.js` : `cahier()` lit `cahier-classes/{classe}` (règles v12), publié par la page du cahier de
+  textes de l'espace prof (voir `prof/LISEZMOI_prof.md`, v65.30).
+- **À faire** : le travail dont l'échéance n'est pas passée, par date de remise, avec le chapitre et le jour où il a été
+  donné. **Séances** : les 4 dernières semaines (au moins 4 séances), la plus récente d'abord, puis « Séances plus
+  anciennes ». Chaque ligne a ses liens (PDF ouverts sur l'appareil avec la clé de la filière, comme sur l'accueil ;
+  questionnaires ; animations), calculés par `commun/cahier-eleves.js` à partir du catalogue de l'élève. Un document
+  déjà proposé dans le même groupe n'est pas répété.
+- Séances d'un groupe (G1, G2) : montrées seulement aux élèves de ce groupe (ou à tous si le compte n'a pas de groupe).

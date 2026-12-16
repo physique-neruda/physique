@@ -58,6 +58,11 @@
                                jamais écrit depuis le site ; null pour l'invité, le prof, si rien n'est déposé ou si le
                                document est illisible ou n'est pas celui de ce compte (champ identifiant). « Mon espace »
                                les montre et en fabrique la fiche PDF sur l'appareil (commun/pdfcode.js).
+   v65.30 (16 décembre 2026) :
+     cahier()                  promesse {v, classe, maj, seances: [...]} : le cahier de textes de la classe (contenu des
+                               séances et travail à faire), publié par la page « Cahier de textes » de l'espace prof dans
+                               cahier-classes/{classe} (règles v12 : lisible par les élèves actifs de cette classe) ; null
+                               si rien n'est publié (ou pour l'invité, le prof, le collègue), undefined si illisible.
 
    Ce qui part dans Firestore : trois documents par élève, cartes/{uid},
    qcm/{uid}, simulations/{uid}, chacun {v:2, maj, cles:{<clé locale>: objet}}
@@ -537,6 +542,21 @@ async function competences() {
   return res;
 }
 
+// ---------------------------------------------------------------- cahier de textes (v65.30)
+async function cahier() {
+  if (!etat.connecte || !etat.classe || etat.prof || etat.collegue || etat.invite) return null;
+  try {
+    const d = await getDoc(doc(db, "cahier-classes", etat.classe));
+    if (!d.exists()) return null;
+    const c = d.data() || {};
+    if (c.classe !== etat.classe || !Array.isArray(c.seances)) return null;
+    return c;
+  } catch (e) {
+    console.warn("NerudaCompte : cahier de textes illisible :", e && e.code);
+    return undefined;
+  }
+}
+
 // ---------------------------------------------------------------- démarrage
 const pret = new Promise(resolve => {
   let premier = true;
@@ -573,7 +593,7 @@ window.NerudaCompte = {
   etat: copieEtat,
   connecter, deconnecter, toucher, synchroniser, competences, cles: chargerCles,
   codesCorriges, deblocages, enregistrerDeblocages, accesCorriges, retirerDeblocages, reglages: lireReglages,
-  codesExternes,
+  codesExternes, cahier,
   surChangement(fn) { if (typeof fn === "function") ecouteurs.push(fn); },
   CLASSES
 };

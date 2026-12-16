@@ -74,6 +74,29 @@
 textarea{width:100%;min-height:5.5em;font:inherit;font-size:.86rem;padding:10px 12px;border-radius:10px;border:1px solid var(--trait-fort);background:var(--papier);color:var(--encre)}
 .erreur{color:var(--alerte);font-size:.92rem;margin:10px 0 0;min-height:1.2em}
 .erreur:empty{min-height:0}
+/* v65.30 : cahier de textes de la classe */
+.cdt-afaire{background:var(--orange-doux);border-radius:12px;padding:10px 12px;margin:6px 0 10px}
+.cdt-afaire h3{margin:0 0 4px;color:var(--encre)}
+.cdt-pour{margin:8px 0 0;font-weight:700;color:var(--orange);font-size:.92rem}
+.cdt-pour:first-of-type{margin-top:2px}
+.cdt-jour{padding:12px 0 6px;border-top:1px solid var(--trait)}
+.cdt-jour:first-of-type{border-top:none}
+.cdt-tete{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+.cdt-tete .quand{font-weight:700}
+.cdt-tete .quoi{color:var(--ardoise);font-size:.88rem;font-weight:600}
+.cdt-groupe{margin:8px 0 0}
+.cdt-titre{font-size:.9rem;margin:0}
+.cdt-titre i{font-weight:700}
+.cdt-titre a,.cdt-titre span.ch{font-weight:700;color:var(--signal);text-decoration:underline;text-underline-offset:2px}
+.cdt-titre span.ch{color:var(--encre)}
+.cdt-ligne{margin:4px 0 0;font-size:.95rem;line-height:1.4}
+.cdt-ligne .donne{color:var(--ardoise);font-size:.84rem}
+.cdt-liens{display:flex;flex-wrap:wrap;gap:6px;margin:5px 0 2px}
+.cdt-lien{font-size:.82rem;line-height:1.2;padding:5px 10px;border-radius:14px;border:1px solid var(--trait-fort);color:var(--signal);
+  text-decoration:none;font-weight:600;background:var(--surface);display:inline-flex;align-items:center;gap:5px;min-height:30px}
+.cdt-lien .genre{font-weight:500;color:var(--ardoise)}
+.cdt-lien.attente{opacity:.55}
+.cdt-plus{margin:10px 0 0}
 /* v65.14 : codes d'accès à d'autres sites */
 .acces{padding:12px 0;border-top:1px solid var(--trait)}
 .acces:first-child{border-top:none;padding-top:2px}
@@ -106,9 +129,10 @@ textarea{width:100%;min-height:5.5em;font:inherit;font-size:.86rem;padding:10px 
 <main class="page-espace">
   <a class="retour" href="../index.html"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Accueil</a>
   <h1>Mon espace</h1>
-  <p class="chapeau">Ton compte, tes cartes, tes questionnaires, tes simulations et tes évaluations.</p>
+  <p class="chapeau">Ton compte, le cahier de textes de ta classe, tes cartes, tes questionnaires, tes simulations et tes évaluations.</p>
   <section class="bloc" id="compte" aria-live="polite"><h2>Compte</h2><p class="vide">Chargement de la connexion…</p></section>
   <div id="contenu" hidden>
+    <section class="bloc" id="cahier" hidden><h2>Cahier de textes</h2><div id="cahier-corps"><p class="vide">Lecture…</p></div></section>
     <section class="bloc" id="externes" hidden><h2>Mes codes d'accès</h2><div id="externes-corps"></div>
       <p class="aide">Codes personnels donnés par ton professeur pour d'autres sites. Ils sont gardés avec ton compte
       jusqu'au 31 août et toi seul peux les lire ; la fiche PDF se fabrique ici même, sur ton appareil.</p></section>
@@ -148,12 +172,13 @@ passent jamais par là.</p></footer>
 <script src="../commun/fiche.js?v=64"></script>
 <script src="../commun/qrcode.js?v=65.14"></script>
 <script src="../commun/pdfcode.js?v=65.14"></script>
+<script src="../commun/cahier-eleves.js?v=65.30"></script>
 <script type="module">
   var fini = false;
   function dire(ok){ if(fini) return; fini = true;
     document.dispatchEvent(new CustomEvent('neruda-compte-fin', {detail: ok ? window.NerudaCompte : null})); }
   var t = setTimeout(function(){ dire(false); }, 8000);
-  import("./compte.js?v=65.14").then(function(){ clearTimeout(t); dire(true); import("../commun/bandeau-direct.js?v=65.19").catch(function(){}); })
+  import("./compte.js?v=65.30").then(function(){ clearTimeout(t); dire(true); import("../commun/bandeau-direct.js?v=65.19").catch(function(){}); })
     .catch(function(e){ clearTimeout(t); console.warn("Compte indisponible :", e && e.message); dire(false); });
 </script>
 <script>
@@ -178,10 +203,10 @@ passent jamais par là.</p></footer>
   function dateCourte(iso){ if(!SRS.dateValide(iso)) return iso || ''; var p = iso.split('-'); return p[2] + '/' + p[1]; }
 
   /* ---------------------------------------------------------------- catalogue (titres) */
-  var FIL = {}, CHAP = {};
+  var FIL = {}, CHAP = {}, CAT = null;
   function lireCatalogue(){
     return D.catalogue().then(function(cat){
-      FIL = {}; CHAP = {};
+      FIL = {}; CHAP = {}; CAT = cat;
       (cat.FILIERES || []).forEach(function(f){ FIL[f.id] = f.nom; });
       (cat.DOCUMENTS || []).forEach(function(d){
         if(!d.fichier || d.fichier.indexOf('entrainement/') !== 0) return;
@@ -531,6 +556,137 @@ passent jamais par là.</p></footer>
     }, function(e){ b.disabled = false; err.textContent = (e && e.message) || 'Code illisible.'; });
   };
 
+  /* ---------------------------------------------------------------- cahier de textes (v65.30)
+     Ce que le professeur a pointé dans son cahier de textes (le texte de Pronote) : le travail à faire à venir, puis
+     les séances, la plus récente d'abord, avec des liens vers les documents du site (commun/cahier-eleves.js). */
+  var CE = window.NerudaCahierEleves, CDT = { jours: 28, donnees: null, groupe: '' };
+  var JOURS_L = ['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
+  var MOIS_L = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+  var ANDROID = /Android/i.test(navigator.userAgent);
+  function isoLocal(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth()+1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function dateIso(iso){ var p = iso.split('-').map(Number); return new Date(p[0], p[1]-1, p[2]); }
+  function jourLong(iso){ if(!SRS.dateValide(iso)) return iso || ''; var d = dateIso(iso); return JOURS_L[d.getDay()] + ' ' + d.getDate() + ' ' + MOIS_L[d.getMonth()]; }
+  function jourCourt(iso){ if(!SRS.dateValide(iso)) return iso || ''; var d = dateIso(iso); return JOURS_L[d.getDay()].slice(0,3) + '. ' + dateCourte(iso); }
+  function majuscule(t){ return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
+  function heureFr(ms){ var d = new Date(ms); return dateCourte(isoLocal(d)) + ' à ' + d.getHours() + ' h ' + ('0' + d.getMinutes()).slice(-2); }
+  function morceaux(el, ms){
+    (ms || []).forEach(function(m){ var n = m.u ? document.createElement('u') : document.createTextNode(''); n.textContent = String(m.t || ''); el.appendChild(n); });
+  }
+  function ouvrirPdf(a, l){
+    var w = ANDROID ? null : window.open('', '_blank');
+    if(w){ try{ w.document.write('<p style="font:16px sans-serif;padding:20px">Ouverture du document…</p>'); }catch(e){} }
+    a.classList.add('attente');
+    C.dechiffrer('../' + l.fichier + '.enc', l.fichier, l.filiere).then(function(clair){
+      var url = URL.createObjectURL(new Blob([clair], {type: 'application/pdf'}));
+      if(w) w.location.href = url;
+      else { var t = document.createElement('a'); t.href = url; t.download = l.fichier.replace(/^docs\//, '').replace(/\//g, '-'); document.body.appendChild(t); t.click(); t.remove(); }
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 120000);
+    }).catch(function(e){
+      if(w) try{ w.close(); }catch(x){}
+      var m = e && e.message;
+      alert(m === 'absent' ? 'Ce document est introuvable sur le site.' : m === 'cle' ? 'Ce document est réservé aux élèves de la classe.'
+        : 'Le document n\'a pas pu être ouvert : déconnecte-toi, reconnecte-toi, puis réessaie.');
+    }).then(function(){ a.classList.remove('attente'); });
+  }
+  var GENRES = { pdf: 'PDF', animation: 'Animation', qcm: 'Questionnaire', cartes: 'Cartes' };
+  function blocLiens(site, ligne, dejaVus){
+    var ls = CE.liens(CAT, site, ligne).filter(function(l){
+      if(!dejaVus) return true;
+      if(dejaVus[l.fichier]) return false;
+      dejaVus[l.fichier] = 1; return true;
+    });
+    if(!ls.length) return null;
+    var z = creer('div','cdt-liens');
+    ls.forEach(function(l){
+      var a = creer('a','cdt-lien');
+      a.appendChild(texte('span','genre', GENRES[l.type] || 'Lien'));
+      a.appendChild(document.createTextNode(l.titre));
+      var chiffre = /^docs\/.+\.pdf$/i.test(l.fichier) && C.enLigne;
+      if(chiffre){ a.href = '#'; a.onclick = function(ev){ ev.preventDefault(); ouvrirPdf(a, l); }; }
+      else { a.href = '../' + l.fichier; if(l.type === 'pdf') { a.target = '_blank'; a.rel = 'noopener'; } }
+      z.appendChild(a);
+    });
+    return z;
+  }
+  function titreGroupe(g){
+    var p = creer('p','cdt-titre'), i = document.createElement('i');
+    i.textContent = g.r; p.appendChild(i);
+    if(g.ch){
+      p.appendChild(document.createTextNode(' — '));
+      var lc = g.s ? CE.lienChapitre(CAT, g.s) : null;
+      var c = lc ? creer('a') : creer('span','ch');
+      c.textContent = g.ch; if(lc){ c.href = lc.href; c.title = 'Ouvrir la page du chapitre : ' + lc.titre; }
+      p.appendChild(c);
+    }
+    return p;
+  }
+  function groupeCahier(g){
+    var d = creer('div','cdt-groupe');
+    d.appendChild(titreGroupe(g));
+    var vus = {};                                  // un document déjà proposé dans le groupe ne revient pas
+    (g.l || []).forEach(function(l){
+      var p = creer('p','cdt-ligne'); morceaux(p, l.m); d.appendChild(p);
+      var z = blocLiens(g.s, l, vus); if(z) d.appendChild(z);
+    });
+    return d;
+  }
+  function rendreCahier(){
+    var corps = $('cahier-corps'), c = CDT.donnees; corps.innerHTML = '';
+    var seances = c.seances.filter(function(s){ return s && SRS.dateValide(s.d) && (!s.g || !CDT.groupe || s.g === CDT.groupe); });
+    if(!seances.length){ corps.appendChild(texte('p','vide','Rien de publié pour ta classe pour l\'instant.')); return; }
+    var auj = isoLocal(new Date());
+    // le travail à faire à venir, par échéance
+    var aFaire = [];
+    seances.forEach(function(s){ (s.t || []).forEach(function(g){ (g.l || []).forEach(function(l){
+      if(l.pour && l.pour >= auj) aFaire.push({ pour: l.pour, s: s, g: g, l: l });
+    }); }); });
+    var af = creer('div','cdt-afaire'); af.appendChild(texte('h3', null, 'À faire'));
+    if(!aFaire.length) af.appendChild(texte('p','vide','Aucun travail à rendre pour les prochains jours.'));
+    aFaire.sort(function(a,b){ return a.pour < b.pour ? -1 : a.pour > b.pour ? 1 : (a.s.d < b.s.d ? -1 : 1); });
+    var der = '';
+    aFaire.forEach(function(x){
+      if(x.pour !== der){ der = x.pour; af.appendChild(texte('p','cdt-pour', 'Pour ' + (x.pour === auj ? 'aujourd\'hui, ' : '') + jourLong(x.pour))); }
+      var p = creer('p','cdt-ligne');
+      morceaux(p, (x.l.m || []).filter(function(m){ return !/^ \(pour le /.test(m.t || ''); }));
+      p.appendChild(texte('span','donne', ' — ' + (x.g.ch ? x.g.ch + ', ' : '') + 'donné le ' + jourCourt(x.s.d)));
+      af.appendChild(p);
+      var z = blocLiens(x.g.s, x.l); if(z) af.appendChild(z);
+    });
+    corps.appendChild(af);
+    // les séances, la plus récente d'abord
+    var limite = isoLocal(new Date(Date.now() - CDT.jours * 86400000));
+    var vues = seances.filter(function(s, i){ return s.d >= limite || i < 4; });
+    vues.forEach(function(s){
+      var j = creer('div','cdt-jour'), t = creer('div','cdt-tete');
+      t.appendChild(texte('span','quand', majuscule(jourLong(s.d))));
+      if(s.l) t.appendChild(texte('span','quoi', s.l));
+      j.appendChild(t);
+      (s.c || []).forEach(function(g){ j.appendChild(groupeCahier(g)); });
+      (s.t || []).forEach(function(g){ j.appendChild(groupeCahier(g)); });
+      corps.appendChild(j);
+    });
+    if(vues.length < seances.length){
+      var b = creer('button','bouton second cdt-plus'); b.type = 'button';
+      b.textContent = 'Séances plus anciennes (' + (seances.length - vues.length) + ')';
+      b.onclick = function(){ CDT.jours += 60; rendreCahier(); };
+      corps.appendChild(b);
+    }
+    corps.appendChild(texte('p','aide','Le même texte que dans le cahier de textes de Pronote, publié par ton professeur'
+      + (c.maj ? ' (mise à jour le ' + heureFr(c.maj) + ')' : '') + '. Les liens ouvrent les documents, questionnaires et animations du site ; le titre du chapitre ouvre sa page.'));
+  }
+  function afficherCahier(compte){
+    var bloc = $('cahier'), corps = $('cahier-corps');
+    var e = compte && compte.etat();
+    if(!CE || !compte || !compte.cahier || !e.connecte || e.prof || e.invite || e.collegue){ bloc.hidden = true; return; }
+    if(!CDT.donnees) corps.innerHTML = '<p class="vide">Lecture…</p>';
+    compte.cahier().then(function(c){
+      if(c === undefined){ bloc.hidden = false; corps.innerHTML = ''; corps.appendChild(texte('p','vide','Le cahier de textes n\'a pas pu être lu pour l\'instant. Réessaie plus tard.')); return; }
+      if(!c){ bloc.hidden = true; CDT.donnees = null; return; }      // rien de publié pour la classe : le bloc reste caché
+      bloc.hidden = false; CDT.donnees = c; CDT.groupe = String(e.groupe || '').toUpperCase();
+      rendreCahier();
+    }, function(){ bloc.hidden = true; });
+  }
+
   /* ---------------------------------------------------------------- tout */
   var catalogueLu = false;
   function afficherTout(){
@@ -538,7 +694,7 @@ passent jamais par là.</p></footer>
     var ouvert = !C.enLigne || C.noms().length > 0;
     $('contenu').hidden = !ouvert;
     if(!ouvert) return;
-    var suite = function(){ afficherExternes(compte); afficherEvaluations(compte); afficherCartes(); afficherQcm(); afficherSimulations(); };
+    var suite = function(){ afficherCahier(compte); afficherExternes(compte); afficherEvaluations(compte); afficherCartes(); afficherQcm(); afficherSimulations(); };
     if(!catalogueLu){ catalogueLu = true; lireCatalogue().then(suite); } else suite();
   }
   C.surChangement(function(){ catalogueLu = false; });

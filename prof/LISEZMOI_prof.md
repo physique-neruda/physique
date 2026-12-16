@@ -489,3 +489,32 @@ Un `id` déjà publié en fichier est refusé. Tests : `node --test entrainement
 - Un camarade qui ouvre ensuite l'activité sur un autre appareil avec son compte garde **son propre** avancement (il retrouve les visas déjà accordés au groupe).
 - **Base** : champ `groupe` (liste d'identifiants) dans `seances/{s}/eleves/{uid}` → **règles v11** (`NE_PAS_PUBLIER\firestore_v11.rules`, = v10 + ce champ). Sans elles, la page élève renvoie l'avancement sans le groupe (rien n'est bloqué) et prévient « préviens le professeur ».
 - Essais : règles v10/v11 dans l'émulateur (5 cas chacune) ; page élève dans Chrome (9 vérifications, avec et sans v11) ; logique de la page prof hors navigateur (10 vérifications).
+
+## v65.30 (16 décembre 2026) : le cahier de textes dans « Mon espace » des élèves (règles v12)
+
+Pour l'élève qui n'a pas Pronote sous la main (alternant en entreprise, absent) : chaque élève connecté voit dans
+« Mon espace » le contenu des séances et le travail à faire de SA classe, avec des liens directs vers les documents,
+questionnaires et animations du site.
+
+- **Rien de plus à saisir** : c'est le texte de l'onglet *Pronote* du cahier de textes (page v2.4), calculé avec les mêmes
+  fonctions. La page le publie toute seule, 3 s après chaque synchronisation réussie (compte professeur connecté), dans
+  `cahier-classes/{classe}` = `{v, classe, maj, sig, seances}` ; un document n'est réécrit que s'il a changé (`sig`,
+  empreinte du contenu). Ne sortent jamais : photocopies, effectifs, lignes non pointées, état « hors Pronote ».
+  La remarque d'un élément et l'état (« à finir », « corrigé ») sortent, comme dans Pronote.
+- **Réglages** (onglet *Données* › *Mon espace des élèves*) : interrupteur « Publier » (arrêter efface les documents
+  publiés) et, dans « Quelles classes voient quelles séances », une case par classe pour chaque séance du cahier. Par
+  défaut (comme `commun/edt.js`) : 1STI2D classe/G1/G2 → sti2d ; CRSA1/2, TSMA1/2 → leur classe ; ET1 cours et ET1 TP
+  (groupe 1) → et1 ; ET1 app TP et ADM → et1a. Gardés dans le champ `cahierEleves` de `reglages/prof` (en clair,
+  professeur seul : `{actif, classes: {onglet: [classes]}, maj}`). Un groupe (G1, G2) ne voit que ses séances et celles
+  de la classe entière, d'après le champ `groupe` de son compte.
+- **Liens** : `commun/cahier-eleves.js` relie chaque élément au dossier du site (ETC C2 → `bts-et/c02`, ETTP TP2 →
+  `bts-et/tp02`, ADM → `bts-et/adm00|adm01|adms01`, STI2D/CRSA/TSMA → `chNN`) et à ses fichiers : Cours → cours à
+  compléter + cours complet ; Activité → le PDF de l'activité (« Activité 2 (…) » → `a2_*.pdf` ; « Activité sur banc »
+  → `activite_banc.pdf` ; sinon `activite.pdf`) avec l'animation qui l'accompagne dans le catalogue et celles citées
+  (« Animation « … » ») ; Exercices → `exercices.pdf` ; QCM → questionnaire prérequis ou bilan ; Autre → la fiche du
+  même nom ; Évaluation → aucun lien. « Mon espace » ne montre que les liens présents dans le catalogue de l'élève
+  (un document masqué n'apparaît pas) ; le titre du chapitre ouvre sa page (`index.html#<filière>/<chapitre>`).
+- **Règles v12 à publier AVANT le Push** (`NE_PAS_PUBLIER/firestore_v12.rules` = v11 + `cahier-classes`) ; sans elles
+  la page du cahier affiche « La base refuse la publication… » et « Mon espace » ne montre rien.
+- Tests : `node --test entrainement/tests/cahier-eleves.test.mjs` (dans l'atelier, le dernier test compare aussi au vrai
+  noyau de la page : même texte que l'onglet Pronote).
