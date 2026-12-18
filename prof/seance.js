@@ -27,6 +27,10 @@
    renvoi, le déblocage et le poste s'écrivent pour toute l'équipe, et les critères d'Évaluer pour chacun.
    v65.31 : le PLAN de l'activité (parties, étapes, visas ; ni énoncé ni réponse) est copié dans le document de la séance
    (champ plan) pour le point automatique du cahier de textes (commun/guidee-point.js).
+   v65.36 : ESSAI DU PROFESSEUR. Réglages › « Essayer comme un élève » ouvre guidee.html?a=…&essai=<classe> : le compte prof
+   avance comme un élève de la classe (avancement avec essai: true, règles v13). Il apparaît ici « Essai prof » ; ses
+   camarades déclarés sont FICTIFS (uid « essai~<nom> », jamais un vrai élève, jamais de critère d'Évaluer) ; visas, renvois
+   et déblocages marchent comme pour un vrai groupe. « Effacer les essais » les retire sans toucher aux élèves.
    ===================================================================== */
 import {
   db, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot, writeBatch, getDocs, updateDoc, deleteField, FieldPath,
@@ -146,8 +150,12 @@ function chargerContenu(k) {
 
 // ------------------------------------------------------------------ élèves : compte de la base + liste chiffrée (nom, photo)
 function eleveDe(uid) {
-  const c = COMPTES.find(x => x.uid === uid) || {};
   const s = K.SUIVIS.get(uid) || {};
+  if (s.essai) {                                        // v65.36 : essai du professeur (lui-même ou un camarade fictif)
+    const n = s.avec ? (s.prenom || "camarade") : "Essai prof";
+    return { uid, ident: "", e: null, nom: n, court: n, photo: photo(null), essai: true };
+  }
+  const c = COMPTES.find(x => x.uid === uid) || {};
   const ident = c.identifiant || s.identifiant || "";
   const e = R ? R.eleves.find(x => x.id === ident) : null;
   return { uid, ident, e, nom: e ? (e.prenom + " " + e.nom) : (c.prenom || s.prenom || ident || "élève"),
@@ -179,6 +187,15 @@ function equipes(k) {
   for (const [uid, s] of k.BRUTS) {
     if (!Array.isArray(s.groupe) || !s.groupe.length) continue;
     const eq = [uid], inconnus = [];
+    if (s.essai) {                                      // v65.36 : binôme d'essai du professeur, camarades fictifs
+      for (const id of s.groupe.slice(0, 5)) {
+        const m = "essai~" + normIdent(id);
+        if (eq.includes(m)) continue;
+        eq.push(m); k.SUIVIS.set(m, Object.assign({}, s, { uid: m, avec: uid, groupe: [], identifiant: "", prenom: String(id).slice(0, 40) + " (essai)" }));
+      }
+      if (eq.length > 1) eq.forEach(u => k.EQUIPE.set(u, eq));
+      continue;
+    }
     for (const id of s.groupe.slice(0, 5)) {
       const m = an.get(normIdent(id));
       if (!m) { inconnus.push(String(id)); continue; }
@@ -545,7 +562,7 @@ let signatureReglages = "";
 function rendreReglages(force) {
   const z = $("v-reglages"), a = activite(), k = K;
   const serie = a.serie ? [...CTX.values()].filter(x => x.a.serie === a.serie) : [];
-  const sig = JSON.stringify([K.SEANCE, K.seanceLue, classe, K.id, K.GRILLE ? K.GRILLE.id : "", serie.map(x => x.SEANCE ? x.SEANCE.etat : ""), versionImportees]);
+  const sig = JSON.stringify([K.SEANCE, K.seanceLue, classe, K.id, K.GRILLE ? K.GRILLE.id : "", serie.map(x => x.SEANCE ? x.SEANCE.etat : ""), versionImportees, essais(K).length]);
   if (!force && sig === signatureReglages && z.innerHTML) return;           // rien n'a changé : on ne casse pas une saisie en cours
   if (!force && z.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName)) return;
   signatureReglages = sig;
@@ -573,11 +590,13 @@ function rendreReglages(force) {
   h += `<div class="sect">Pour les élèves</div><div class="qr">${a.qr && a.qr.startsWith("data:") ? `<img src="${a.qr}" alt="QR code de l'activité">` : ""}<div><code>${esc(url)}</code><br>
     <button class="mini" type="button" id="r-copier">Copier l'adresse</button> <a class="mini" href="../activites/guidee.html?a=${esc(a.fichier)}" target="_blank" rel="noopener">Ouvrir en aperçu</a></div></div>
     <p class="aide">Le même QR code est imprimé en tête de la feuille de l'activité, avec l'adresse et le chemin sur le site pour ceux qui travaillent sur un ordinateur. Les élèves se connectent avec leur compte du site ; sans compte, l'activité marche sur leur appareil mais vous ne la voyez pas.</p>`;
+  h += blocEssai(a);
   if (K.SEANCE) h += `<div class="sect">Fin d'année</div><button class="gros danger" type="button" id="r-effacer">Effacer cette séance (avancement, réponses, visas)</button>`;
   h += blocImportees();
   z.innerHTML = h; brancherBandeau(z); brancherImportees(z);
   const rs = $("r-serie"); if (rs) rs.onclick = () => confirmer("Les séances manquantes de la série sont créées et toutes sont ouvertes pour " + (LIB[classe] || classe) + ".",
     async () => { fermerFeuille(); await ouvrirSerie(a.serie); }, { titre: "Ouvrir toute la série", libelle: "Ouvrir", danger: false });
+  const ef = $("r-essai-effacer"); if (ef) ef.onclick = () => effacerEssais(k);
   if (!K.SEANCE) { brancherQr(z, url); return; }
   $("r-etat").onclick = () => majSeance({ etat: k.SEANCE.etat === "ouverte" ? "fermee" : "ouverte" }, k);
   z.querySelectorAll("[data-p]").forEach(b => b.onclick = () => {
@@ -614,6 +633,28 @@ async function afficherCodes(k) {
   if (!$("r-codes") || K !== k) return;
   z.innerHTML = cs.map(([V, c]) => `<div class="lig" style="width:100%"><span>${esc(V)} · ${esc(k.CONTENU.visas[V].titre)}</span><span class="code-sec">${c}</span></div>`).join("")
     + (k.SEANCE.secours && k.SEANCE.secours.date === auj() ? "" : '<p class="aide">Les codes seront actifs dès que la séance sera ouverte aujourd\'hui.</p>');
+}
+/* v65.36 : essayer l'activité comme un élève de la classe (seul ou en binôme fictif), puis effacer l'essai */
+function essais(k) { return [...k.BRUTS.entries()].filter(([, s]) => s && s.essai).map(([u]) => u); }
+function blocEssai(a) {
+  const n = essais(K).length, ouverte = K.SEANCE && K.SEANCE.etat === "ouverte";
+  return `<div class="sect">Essayer comme un élève</div>
+    <p class="aide">Faites l'activité avec votre compte comme un élève de ${esc(LIB[classe] || classe)}, seul ou en binôme (camarade fictif à ajouter à l'accueil de l'essai).
+    Votre essai apparaît dans Suivi et Visas sous « Essai prof » : vous vous donnez les visas comme à un élève. ${ouverte ? "" : "<b>Ouvrez d'abord la séance</b> (ci-dessus). "}Règles Firestore v13 nécessaires.</p>
+    <div class="chips"><a class="mini" href="../activites/guidee.html?a=${esc(a.fichier)}&amp;essai=${esc(classe)}" target="_blank" rel="noopener">Essayer comme un élève</a>
+    ${n ? `<button class="mini danger" type="button" id="r-essai-effacer">Effacer l'essai (${n})</button>` : ""}</div>`;
+}
+async function effacerEssais(k) {
+  const lead = essais(k);
+  if (!lead.length) return;
+  const uids = new Set(lead);
+  for (const u of lead) for (const m of (k.EQUIPE.get(u) || [])) uids.add(m);
+  try {
+    const b = writeBatch(db);
+    lead.forEach(u => b.delete(doc(db, "seances", k.sid, "eleves", u)));
+    uids.forEach(u => b.delete(doc(db, "seances", k.sid, "visas", u)));
+    await b.commit(); toast("Essai effacé (les élèves ne sont pas touchés)");
+  } catch (x) { toast("Effacement refusé (" + (x.code || "erreur") + ")"); }
 }
 async function effacerSeance(k) {
   const ici = k.sid;

@@ -18,6 +18,12 @@
    groupe (l'élève n'est pas bloqué) et le professeur ne voit que lui.
    v65.31 : un BADGE par visa obtenu et un badge « Activité terminée », écrits dans le compte de l'élève
    (simulations/{uid}, clé neruda.badges.<uid>.<filière>.<activité>) et affichés dans « Mon espace » (noterBadges).
+   v65.36 : ESSAI DU PROFESSEUR. Avec le compte prof, guidee.html?a=…&essai=<classe> fait l'activité EXACTEMENT comme un
+   élève de cette classe (séance ouverte, parties, visas, aides, groupe du PC) : l'avancement part dans
+   seances/<classe>--<activité>/eleves/<uid du prof> avec essai: true (règles v13), la page Activités guidées le montre
+   « Essai prof » et le professeur s'y donne les visas. Binôme : les camarades ajoutés sont FICTIFS (n'importe quel nom),
+   jamais reliés à un vrai élève. Ni badge, ni critère d'Évaluer. « Recommencer l'essai » efface tout. Sans essai=, le
+   prof garde l'aperçu (tout ouvert, rien d'enregistré) avec des liens vers l'essai.
    ===================================================================== */
 const SDK = "https://www.gstatic.com/firebasejs/10.12.2/";
 const $ = id => document.getElementById(id);
@@ -67,11 +73,11 @@ function img(cle, classe) {
 
 /* ------------------------------------------------------------------ état */
 const S = {
-  compte: null, F: null, db: null, sid: "", local: true, apercu: false, raison: "",
+  compte: null, F: null, db: null, sid: "", local: true, apercu: false, raison: "", essai: "", essaiRefuse: false,
   seance: null, visas: null, chargee: false,
   moi: null, vue: "", sommaire: false, attenteEcriture: null, derniereEcriture: 0, ouvertes: new Set()
 };
-function cleLocale() { return "neruda.guidee." + ACT.id + "." + (S.compte && S.compte.uid ? S.compte.uid : "local"); }
+function cleLocale() { return "neruda.guidee." + ACT.id + "." + (S.compte && S.compte.uid ? S.compte.uid : "local") + (S.essai ? ".essai." + S.essai : ""); }
 function vierge() {
   return { v: 1, uid: S.compte && S.compte.uid || "", identifiant: S.compte && S.compte.identifiant || "", prenom: S.compte && S.compte.prenom || "",
            poste: 0, groupe: [], pos: "", e: {}, demande: null, debut: maintenant(), maj: 0, vu: 0, fin: 0 };
@@ -139,10 +145,16 @@ async function envoyer() {
   const d = JSON.parse(JSON.stringify(S.moi));
   d.uid = S.compte.uid;
   if (!Array.isArray(d.groupe) || !d.groupe.length || S.sansGroupe) delete d.groupe;
+  if (S.essai) { d.essai = true; delete d.identifiant; }          // v65.36 : essai du professeur (règles v13)
   try {
     await S.F.setDoc(S.F.doc(S.db, "seances", S.sid, "eleves", S.compte.uid), d);
     S.derniereEcriture = maintenant(); etatSync();
   } catch (e) {
+    if (S.essai && e && e.code === "permission-denied") {          // règles v13 pas encore publiées : l'essai reste sur ce PC
+      console.warn("activité guidée : essai du professeur refusé par la base (règles v13 pas encore publiées)");
+      if (!S.essaiRefuse) { S.essaiRefuse = true; rendreSiCalme(); }
+      etatSync(e.code); return;
+    }
     if (d.groupe && e && e.code === "permission-denied" && !S.sansGroupe) {     // règles v10 : on renvoie sans le groupe
       console.warn("activité guidée : groupe refusé par la base (règles v11 pas encore publiées)");
       S.sansGroupe = true; return envoyer();
@@ -166,7 +178,7 @@ function badgesActuels() {
   return b;
 }
 async function noterBadges() {
-  if (S.local || S.apercu || !S.db || !S.compte || !S.compte.uid) return;
+  if (S.local || S.apercu || S.essai || !S.db || !S.compte || !S.compte.uid) return;
   const b = badgesActuels(), sig = Object.keys(b).sort().join(",");
   if (sig === S.sigBadges) return;
   const avant = S.sigBadges; S.sigBadges = sig;
@@ -221,7 +233,8 @@ function rendre() {
   const q = $("qui");
   q.hidden = false;
   const nG = groupe().length;
-  q.innerHTML = esc(S.apercu ? "Aperçu (professeur)" : S.local ? "Sans compte" : (S.compte.prenom || "Élève") + (nG ? " + " + nG : ""))
+  q.innerHTML = esc(S.apercu ? "Aperçu (professeur)" : S.local ? "Sans compte" : S.essai ? "Essai prof · " + libClasse(S.essai) + (nG ? " + " + nG : "")
+    : (S.compte.prenom || "Élève") + (nG ? " + " + nG : ""))
     + (S.moi.poste && !ACT.groupeUnique ? ` · poste ${S.moi.poste}` : "") + (S.local || S.apercu ? "" : '<span class="pt" aria-hidden="true"></span>');
   q.title = nG ? "Sur ce PC avec " + groupe().join(", ") + " — toucher pour changer" : "Toucher pour changer de poste ou ajouter les camarades de ce PC";
   q.onclick = () => { if (!S.apercu && S.moi.accueil) { S.moi.accueil = 0; S.reprise = true; rendre(); } };
@@ -236,6 +249,12 @@ function rendre() {
   brancher(e);
 }
 function rendreFermee() {
+  if (S.essai) {
+    app.innerHTML = `<section class="g-carte"><h2>${typo("Essai : la séance n'est pas ouverte")}</h2>
+      <p>${typo("Pour essayer comme un élève de " + libClasse(S.essai) + ", ouvre d'abord la séance de cette activité dans l'espace prof : Activités guidées, classe " + libClasse(S.essai) + ", Réglages, « Ouvrir » (ou « Créer et ouvrir »). Cette page se met à jour toute seule.")}</p>
+      <p class="g-discret">${typo("Pour tout voir sans rien enregistrer, reviens à l'aperçu :")} <a href="?a=${esc(PARAM)}">${typo("aperçu du professeur")}</a></p></section>`;
+    return;
+  }
   app.innerHTML = `<section class="g-carte"><h2>${typo("L'activité n'est pas encore ouverte")}</h2>
     <p>${typo("Le professeur ouvre l'activité au début de la séance. Cette page se mettra à jour toute seule : garde-la ouverte.")}</p>
     <p class="g-discret">${esc(S.compte && S.compte.classeLibelle || "")}</p></section>`;
@@ -246,11 +265,12 @@ function rendreAccueil() {
   app.innerHTML = `<section class="g-carte g-accueil">
     <h2>${typo(ACT.titre)}</h2><p class="g-sous">${typo(ACT.sousTitre)}</p>
     ${S.local ? `<p class="g-alerte">${typo("Tu n'es pas connecté avec ton compte : ton avancement reste sur cet appareil et le professeur ne le voit pas. Les visas se donnent alors de vive voix.")}</p>`
-      : S.apercu ? `<p class="g-alerte">${typo("Aperçu du professeur : toutes les étapes sont ouvertes, rien n'est enregistré dans la base.")}</p>`
+      : S.apercu ? `<p class="g-alerte">${typo("Aperçu du professeur : toutes les étapes sont ouvertes, rien n'est enregistré dans la base.")}</p>${rendreLiensEssai()}`
+      : S.essai ? rendreInfoEssai()
       : `<div class="g-info"><b>${typo("Ce que voit ton professeur")}</b><p>${typo("Ton avancement dans cette activité : les étapes faites et quand, le nombre d'essais, les aides ouvertes, tes réponses. Lui seul les voit ; elles servent à t'aider pendant la séance. Elles sont effacées à la fin de l'année scolaire.")}</p></div>`}
     ${ACT.groupeUnique ? "" : `<h3>${typo("À quel poste travailles-tu ?")}</h3>
     <div class="g-postes">${postes.map(n => `<button type="button" class="g-poste${S.moi.poste === n ? " on" : ""}" data-p="${n}">${n}</button>`).join("")}</div>`}
-    ${S.local || S.apercu ? "" : rendreGroupe()}
+    ${S.local || S.apercu ? "" : S.essai ? rendreGroupeEssai() : rendreGroupe()}
     <button type="button" class="principal" id="commencer" ${S.moi.poste ? "" : "disabled"}>${S.reprise ? "Reprendre" : "Commencer"}</button></section>`;
   brancherGroupe();
   app.querySelectorAll(".g-poste").forEach(b => b.onclick = () => {
@@ -258,6 +278,41 @@ function rendreAccueil() {
     $("commencer").disabled = false;
   });
   $("commencer").onclick = () => { ajouterSaisi(); S.moi.accueil = 1; S.reprise = false; sauver(true); rendre(); };
+  const z = $("essai-zero"); if (z) z.onclick = recommencerEssai;
+}
+/* v65.36 : essai du professeur — liens depuis l'aperçu, explications, remise à zéro */
+const CLASSES_DE = { "1sti2d": ["sti2d"], "bts-crsa": ["crsa1", "crsa2"], "bts-tsma": ["tsma1", "tsma2"], "bts-et": ["et1", "et1a"] };
+const LIB_CLASSES = { sti2d: "1re STI2D", crsa1: "CRSA 1", crsa2: "CRSA 2", tsma1: "TSMA 1", tsma2: "TSMA 2", et1: "ET 1", et1a: "ET 1 apprentis" };
+const libClasse = c => LIB_CLASSES[c] || c;
+const filiere = () => PARAM.slice(0, PARAM.indexOf("."));
+function rendreLiensEssai() {
+  if (!S.compte || !S.compte.prof) return "";
+  const cl = CLASSES_DE[filiere()] || [];
+  return `<div class="g-info"><b>${typo("Essayer comme un élève (seul ou en binôme)")}</b>
+    <p>${typo("L'activité se déroule comme pour un élève de la classe choisie : séance ouverte, étapes l'une après l'autre, demandes de visa. Tu suis ton essai et tu te donnes les visas sur la page Activités guidées de l'espace prof. Pour un binôme, ajoute un camarade fictif à l'accueil de l'essai.")}</p>
+    <p>${cl.map(c => `<a class="secondaire-bouton" href="?a=${esc(PARAM)}&amp;essai=${esc(c)}">${typo("Essayer en " + libClasse(c))}</a>`).join(" ")}</p></div>`;
+}
+function rendreInfoEssai() {
+  return `<div class="g-info"><b>${typo("Essai du professeur · " + libClasse(S.essai))}</b>
+    <p>${typo("Tu fais l'activité comme un élève de " + libClasse(S.essai) + ". Sur la page Activités guidées de l'espace prof, ton essai apparaît sous « Essai prof » : demandes de visa, suivi, réponses. Tu t'y donnes les visas comme à un élève. Aucun badge, aucun critère d'Évaluer n'est écrit.")}</p>
+    <p>${typo("En binôme : ajoute ci-dessous un camarade fictif, n'importe quel nom (par exemple « binome »). Il apparaîtra comme « binome (essai) », sur ton PC. Il n'est jamais relié à un vrai élève.")}</p></div>
+    ${S.essaiRefuse ? `<p class="g-alerte">${typo("La base refuse l'essai : publie d'abord les règles Firestore v13. En attendant, l'essai reste sur ce PC et n'apparaît pas sur la page du professeur.")}</p>` : ""}
+    <p><button type="button" class="secondaire-bouton" id="essai-zero">${typo("Recommencer l'essai à zéro")}</button></p>
+    <p class="g-discret"><a href="?a=${esc(PARAM)}">${typo("Revenir à l'aperçu (tout ouvert, rien d'enregistré)")}</a></p>`;
+}
+async function recommencerEssai() {
+  if (!S.essai) return;
+  if (!confirm("Effacer cet essai (avancement, visas) et repartir de zéro ?")) return;
+  clearTimeout(S.attenteEcriture);
+  try { localStorage.removeItem(cleLocale()); } catch (e) { }
+  if (S.db && S.F) {
+    const F = S.F, uid = S.compte.uid, fictifs = groupe().map(i => "essai~" + normaliser(i));
+    try {
+      await Promise.all([F.deleteDoc(F.doc(S.db, "seances", S.sid, "eleves", uid)), F.deleteDoc(F.doc(S.db, "seances", S.sid, "visas", uid)),
+                         ...fictifs.map(f => F.deleteDoc(F.doc(S.db, "seances", S.sid, "visas", f)))]);
+    } catch (e) { console.warn("essai : effacement", e && e.code); }
+  }
+  location.reload();
 }
 /* v65.28 : un seul PC par groupe — les camarades assis au même poste, par leur identifiant du site */
 const IDENT = /^[a-z0-9][a-z0-9._-]{0,39}$/;
@@ -275,11 +330,20 @@ function rendreGroupe() {
     <p class="g-retour ko" id="g-msg" hidden></p>
     ${S.sansGroupe ? `<p class="g-alerte">${typo("La base du site n'accepte pas encore les groupes : le professeur ne voit que toi. Préviens-le.")}</p>` : ""}`;
 }
+function rendreGroupeEssai() {
+  const g = groupe();
+  return `<h3>${typo("Essai en binôme ?")}</h3>
+    <p class="g-discret">${typo("Ajoute un ou plusieurs camarades fictifs (n'importe quel nom, sans espace). Laisse vide pour un essai seul.")}</p>
+    <div class="g-groupe">${g.map(i => `<span class="g-membre">${esc(i)}<button type="button" data-ret="${esc(i)}" aria-label="Retirer ${esc(i)}">×</button></span>`).join("")}</div>
+    ${g.length < 5 ? `<div class="g-ajout"><input id="g-ident" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="camarade fictif (ex. binome)" maxlength="40">
+    <button type="button" id="g-ajouter">Ajouter</button></div>` : ""}
+    <p class="g-retour ko" id="g-msg" hidden></p>`;
+}
 function ajouterSaisi() {
   const c = $("g-ident"); if (!c || !c.value.trim()) return true;
   const i = normaliser(c.value), msg = $("g-msg"), moi = normaliser(S.compte && S.compte.identifiant);
   const dire = t => { if (msg) { msg.hidden = false; msg.textContent = t; } return false; };
-  if (!IDENT.test(i)) return dire("Identifiant incorrect : lettres, chiffres et point, comme « paul.c ».");
+  if (!IDENT.test(i)) return dire(S.essai ? "Nom incorrect : lettres, chiffres et point, sans espace (ex. binome)." : "Identifiant incorrect : lettres, chiffres et point, comme « paul.c ».");
   if (i === moi) return dire("C'est ton propre identifiant.");
   if (groupe().includes(i)) { c.value = ""; return true; }
   if (groupe().length >= 5) return dire("Cinq camarades au plus.");
@@ -295,7 +359,8 @@ function brancherGroupe() {
 }
 function rendreBandeau() {
   let h = "";
-  if (groupe().length && !S.local && !S.apercu) h += `<p class="g-bandeau groupe">${typo("Sur ce PC : " + esc(S.compte.prenom || "toi") + ", " + groupe().map(esc).join(", ") + (S.sansGroupe ? ". La base du site n'accepte pas encore les groupes : le professeur ne voit que toi, préviens-le." : ". Le professeur compte l'activité pour chacun."))}</p>`;
+  if (S.essai) h += `<p class="g-bandeau evalue">${typo("Essai du professeur en " + libClasse(S.essai) + (groupe().length ? ", avec " + groupe().map(esc).join(", ") + " (fictif)" : ", seul") + (S.essaiRefuse ? ". La base refuse l'essai (règles v13 à publier) : il reste sur ce PC." : ". Visas sur la page Activités guidées de l'espace prof."))}</p>`;
+  else if (groupe().length && !S.local && !S.apercu) h += `<p class="g-bandeau groupe">${typo("Sur ce PC : " + esc(S.compte.prenom || "toi") + ", " + groupe().map(esc).join(", ") + (S.sansGroupe ? ". La base du site n'accepte pas encore les groupes : le professeur ne voit que toi, préviens-le." : ". Le professeur compte l'activité pour chacun."))}</p>`;
   if (enLecture()) h += `<p class="g-bandeau">${typo("La séance est fermée : tu peux relire tes réponses, plus les modifier.")}</p>`;
   else if (toutOuvert() && !S.apercu) h += `<p class="g-bandeau">${typo("Le professeur a tout ouvert : tu peux faire les étapes dans l'ordre que tu veux.")}</p>`;
   if (modeEvalue()) h += `<p class="g-bandeau evalue">${typo("Activité évaluée : l'aide 2 coûte 0,5 point, l'aide 3 coûte 1 point.")}${penalite() ? " " + typo("Pénalité actuelle : " + fmt(penalite(), 1) + " point.") : ""}</p>`;
@@ -645,6 +710,7 @@ function jour() { const d = new Date(); return d.getFullYear() + "-" + String(d.
 /* ------------------------------------------------------------------ démarrage */
 const PARAM = (new URLSearchParams(location.search).get("a") || "").trim();
 const MOTIF = /^(1sti2d|bts-crsa|bts-et|bts-tsma)\.([a-z0-9-]{1,40})$/;
+const ESSAI = (new URLSearchParams(location.search).get("essai") || "").trim();
 function panne(txt) { app.innerHTML = `<section class="g-carte"><h2>${typo("Activité indisponible")}</h2><p>${typo(txt)}</p></section>`; }
 function executer(texte) { const s = document.createElement("script"); s.textContent = texte; document.head.appendChild(s); s.remove(); }
 async function chargerContenu(fil) {
@@ -697,12 +763,13 @@ async function demarrer() {
   const et = NC ? NC.etat() : null;
   S.compte = et;
   if (!et || !et.connecte || !et.uid) { S.local = true; S.raison = NC ? "sans-compte" : "sans-reseau"; }
+  else if (et.prof && ESSAI && (CLASSES_DE[fil] || []).includes(ESSAI)) { S.local = false; S.essai = ESSAI; }   // v65.36
   else if (et.prof || et.collegue || et.invite) { S.local = false; S.apercu = true; }
   else if (!et.classe) { S.local = true; S.raison = "sans-classe"; }
   else S.local = false;
   S.moi = lireLocal() || vierge();
   if (!S.local && !S.apercu) {
-    S.sid = et.classe + "--" + ACT.id;
+    S.sid = (S.essai || et.classe) + "--" + ACT.id;
     try {
       const [{ getApp }, F] = await Promise.all([import(SDK + "firebase-app.js"), import(SDK + "firebase-firestore.js")]);
       S.F = F; S.db = F.getFirestore(getApp());
@@ -710,7 +777,7 @@ async function demarrer() {
         const d = await F.getDoc(F.doc(S.db, "seances", S.sid, "eleves", et.uid));
         if (d.exists()) S.moi = fusionner(S.moi, d.data());
       } catch (e) { }
-      S.moi.uid = et.uid; S.moi.identifiant = et.identifiant || ""; S.moi.prenom = et.prenom || "";
+      S.moi.uid = et.uid; S.moi.identifiant = S.essai ? "" : et.identifiant || ""; S.moi.prenom = S.essai ? "Essai prof" : et.prenom || "";
       ecouterSeance(); ecouterVisas();
     } catch (e) {
       console.warn("base indisponible", e && e.message);
