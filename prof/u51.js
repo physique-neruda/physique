@@ -16,6 +16,8 @@
    Une saisie (une par élève et par épreuve, chiffrée dans la base) :
      {ident, ind: {<id indicateur>: "a"|"p"|"n"}, niv: {C2: "N3", …}, com, date, ts}
        ind : acquis / partiel / non ; niv : niveau fixé à la main par l'examinateur
+   v65.31 : profil « tsma » (TP noté du BTS TSMA, compétences APP, ANA, REA, VAL, COM) : barème EN POINTS, chaque
+   indicateur porte pts ; voir PROFILS et note(). Les profils de l'ET ne changent pas.
    ===================================================================== */
 export const NIVEAUX = [
   ["N1", "Compétence non acquise", 0],
@@ -27,13 +29,28 @@ export const COMPETENCES = [
   ["C2", "Extraire les informations nécessaires à la réalisation des tâches"],
   ["C13", "Mesurer les grandeurs caractéristiques d'un ouvrage, d'une installation, d'un équipement électrique"],
   ["C17", "Réaliser un diagnostic de performance y compris énergétique, de sécurité, d'un ouvrage, d'une installation, d'un équipement électrique"],
-  ["C18", "Réaliser des opérations de maintenance sur un ouvrage, une installation, un équipement électrique"]
+  ["C18", "Réaliser des opérations de maintenance sur un ouvrage, une installation, un équipement électrique"],
+  /* v65.31 : compétences de la démarche expérimentale (BTS TSMA, U32 ; mêmes intitulés dans les livrets de TP notés) */
+  ["APP", "S'approprier : extraire et organiser les informations utiles du dossier", "tsma"],
+  ["ANA", "Analyser, raisonner : prévoir, schématiser, élaborer un protocole", "tsma"],
+  ["REA", "Réaliser : mettre en œuvre le protocole, mesurer, exploiter avec le tableur", "tsma"],
+  ["VAL", "Valider : confronter le résultat à une référence, estimer l'incertitude, décider", "tsma"],
+  ["COM", "Communiquer : rendre compte par écrit de façon claire et argumentée", "tsma"]
 ];
 export const PROFILS = {
   diag: ["Analyse-diagnostic uniquement", { C2: 0.25, C13: 0.25, C17: 0.5, C18: 0 }],
   mixte: ["Analyse-diagnostic et maintenance", { C2: 0.25, C13: 0.25, C17: 0.25, C18: 0.25 }],
-  maint: ["Maintenance uniquement", { C2: 0.25, C13: 0.25, C17: 0, C18: 0.5 }]
+  maint: ["Maintenance uniquement", { C2: 0.25, C13: 0.25, C17: 0, C18: 0.5 }],
+  /* v65.31 : TP noté du BTS TSMA. Barème EN POINTS : chaque indicateur porte ses points (pts) ; la note est la somme
+     des points (acquis = tous, partiel = la moitié, non = 0), le niveau de chaque compétence reste proposé comme
+     ailleurs. Un niveau fixé à la main remplace les points de la compétence par (ses points) × (taux du niveau).
+     Les poids ci-dessous ne servent qu'à l'affichage (points de la compétence / 20 dans le livret « bidon »). */
+  tsma: ["TP noté BTS TSMA (U32) — barème en points", { APP: 0.1, ANA: 0.3, REA: 0.3, VAL: 0.2, COM: 0.1 }, { famille: "tsma", points: true }]
 };
+/* la famille d'un profil (les compétences qu'il peut évaluer) et le mode « points » */
+export const famille = p => ((PROFILS[p] && PROFILS[p][2]) || {}).famille || "et";
+export const enPoints = ep => !!((PROFILS[ep && ep.profil] && PROFILS[ep && ep.profil][2]) || {}).points;
+export const compsFamille = p => COMPETENCES.filter(c => (c[2] || "et") === famille(p)).map(c => c[0]);
 /* niveau proposé : acquis = 1, partiel = 0,5, non ou non observé = 0, rapporté au nombre d'indicateurs */
 export const SEUILS = [["N4", 0.85], ["N3", 0.6], ["N2", 0.3], ["N1", 0]];
 /* critères nationaux de la grille (version 1, février 2020), proposés dans l'éditeur d'épreuve */
@@ -66,6 +83,16 @@ export const CRITERES = {
     "Le diagnostic est pertinent",
     "Suite au diagnostic, des modifications de l'installation sont proposées",
     "Suite au diagnostic, des recommandations, des réglages, des améliorations de l'installation sont proposées"],
+  APP: ["Le dossier est lu : les informations utiles sont extraites", "Les données sont identifiées avec leur unité",
+    "Les règles de sécurité et de mesure sont connues", "La problématique est reformulée"],
+  ANA: ["Une prévision chiffrée est faite avec son unité", "Le schéma du dispositif est complet et coté",
+    "Le protocole est ordonné, complet et sûr", "Le matériel est choisi et justifié"],
+  REA: ["Le montage est réalisé conformément au protocole", "Les mesures sont complètes, avec leur unité",
+    "Le tableur est utilisé : tableau, graphique, modélisation", "Le poste est rangé, le travail à deux est organisé"],
+  VAL: ["Le dispositif est validé sur une référence connue", "Le résultat est écrit avec son incertitude, arrondi cohérent",
+    "Le résultat est comparé à des valeurs de référence", "La décision est justifiée par la mesure"],
+  COM: ["Le compte rendu est clair et structuré", "La décision est justifiée et la limite de la mesure est dite",
+    "Le vocabulaire et les unités sont justes"],
   C18: ["Le protocole de maintenance est pris en compte",
     "Le niveau d'habilitation nécessaire est déterminé",
     "Les actions de prévention et de sécurité sont mises en œuvre",
@@ -112,8 +139,22 @@ export function arretee(ep, s, c) {
 }
 /* une compétence dont le niveau se fixe seulement à la main (aucun indicateur à cocher) */
 export const aFixer = (ep, c) => inds(ep, c).length === 0;
+/* v65.31 : points d'un indicateur et d'une compétence (profil en points) */
+export const ptsDe = x => { const n = Number(x && x.pts); return isFinite(n) && n > 0 ? n : 0; };
+export const pointsComp = (ep, c) => inds(ep, c).reduce((t, x) => t + ptsDe(x), 0);
+export const totalPoints = ep => comps(ep).reduce((t, c) => t + pointsComp(ep, c), 0);
 export function note(ep, s) {
   if (!s) return null;
+  if (enPoints(ep)) {
+    let tot = 0, manque = 0, vu = 0;
+    comps(ep).forEach(c => {
+      if (s.niv && s.niv[c]) { tot += pointsComp(ep, c) * TAUX[s.niv[c]]; vu++; }
+      else inds(ep, c).forEach(x => { const e = s.ind && s.ind[x.id]; if (e) { tot += ptsDe(x) * ({ a: 1, p: 0.5 }[e] || 0); vu++; } });
+      if (!arretee(ep, s, c)) manque++;
+    });
+    if (!vu) return null;
+    return { v: tot, complet: manque === 0 };
+  }
   let tot = 0, manque = 0, vu = 0;
   comps(ep).forEach(c => {
     const n = niveau(ep, s, c);
@@ -157,10 +198,10 @@ export function copieAJour(ep, s, copie) {
 const frDate = iso => { if (!iso) return ""; const [a, m, j] = String(iso).split("-"); return j + "/" + m + "/" + a; };
 /* ligne pour l'onglet Saisie du registre Excel : Date, Épreuve, Élève, C2, C13, C17, C18, Note, Indicateurs, Commentaire */
 export function ligneRegistre(ep, s, nomAffiche, idEpreuve) {
-  const n = note(ep, s), ind = [];
-  COMPETENCES.forEach(c => inds(ep, c[0]).forEach(x => { if (s.ind && s.ind[x.id]) ind.push(x.id + "=" + s.ind[x.id]); }));
+  const n = note(ep, s), ind = [], F = compsFamille(ep && ep.profil);    // v65.31 : colonnes de la famille du profil
+  F.forEach(c => inds(ep, c).forEach(x => { if (s.ind && s.ind[x.id]) ind.push(x.id + "=" + s.ind[x.id]); }));
   return [frDate(s.date), idEpreuve, nomAffiche,
-          ...COMPETENCES.map(c => poids(ep)[c[0]] > 0 ? (niveau(ep, s, c[0]) || "") : ""),
+          ...F.map(c => poids(ep)[c] > 0 ? (niveau(ep, s, c) || "") : ""),
           n ? fmt(n.v) : "", ind.join(" "), (s.com || "").replace(/[\t\r\n]+/g, " ")];
 }
 /* contrôle d'une grille avant enregistrement : liste de messages, vide si tout va bien */
@@ -177,7 +218,9 @@ export function controlerGrille(ep) {
       else if (ids.has(x.id)) err.push("code en double : " + x.id);
       else ids.add(x.id);
       if (x && !String(x.t || "").trim()) err.push(c + " : indicateur " + (x.id || "?") + " sans texte");
+      if (x && enPoints(ep) && !x.f && !ptsDe(x)) err.push(c + " : indicateur " + (x.id || "?") + " sans points");
     });
   });
+  if (enPoints(ep) && !err.length && Math.abs(totalPoints(ep) - BAREME) > 1e-9) err.push("le barème fait " + totalPoints(ep) + " points au lieu de " + BAREME);
   return err;
 }

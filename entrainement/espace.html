@@ -16,6 +16,8 @@
   d'autres sites (Cours Particule…), lus dans la base par compte.js (codes-externes/{uid}, lisible par l'élève seul) :
   le code, le lien du site, le QR code à l'écran et la fiche PDF à télécharger, fabriquée sur l'appareil
   (commun/qrcode.js, commun/pdfcode.js ; rien ne part sur le réseau).
+  v65.31 (16/12/2026) : « Badges des activités guidées » — un badge par visa obtenu et un pour l'activité terminée,
+  écrits par la page de l'activité dans le compte (clé neruda.badges.<uid>.<filière>.<activité>, voir srs.js).
 -->
 <link rel="stylesheet" href="../commun/theme.css?v=64">
 <link rel="stylesheet" href="../commun/fiche.css?v=64">
@@ -45,6 +47,10 @@
 .chiffres{display:flex;flex-wrap:wrap;gap:6px 14px;margin:3px 0 0;font-size:.92rem;color:var(--ardoise);font-variant-numeric:tabular-nums}
 .chiffres b{color:var(--encre);font-weight:600}
 .chiffres .du b{color:var(--orange)}
+.badges-liste{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}
+.badge-guidee{font-size:.85rem;padding:3px 9px;border-radius:999px;background:#fff4e8;border:1px solid #f0c08a;color:#7a3e00}
+.badge-guidee.fin{background:#e8f5e9;border-color:#9ccc9f;color:#1b5e20}
+@media (prefers-color-scheme: dark){.badge-guidee{background:#3a2a17;color:#ffd7a8;border-color:#7a5a30}.badge-guidee.fin{background:#1d3320;color:#b9e5bb;border-color:#3f6e43}}
 .niveaux{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 0}
 .niveau{font-size:.86rem;padding:3px 9px;border-radius:8px;background:var(--signal-doux);border:1px solid var(--trait)}
 .niveau b{font-weight:700;margin-right:4px}
@@ -139,6 +145,7 @@ textarea{width:100%;min-height:5.5em;font:inherit;font-size:.86rem;padding:10px 
     <section class="bloc" id="evaluations" hidden><h2>Mes évaluations</h2><div id="evaluations-corps"><p class="vide">Lecture…</p></div></section>
     <section class="bloc" id="cartes"><h2>Cartes de révision</h2><div id="cartes-corps"><p class="vide">Lecture…</p></div></section>
     <section class="bloc" id="qcm"><h2>Questionnaires</h2><div id="qcm-corps"><p class="vide">Lecture…</p></div></section>
+    <section class="bloc" id="badges" hidden><h2>Badges des activités guidées</h2><div id="badges-corps"></div></section>
     <section class="bloc" id="simulations"><h2>Simulations</h2><div id="simulations-corps"><p class="vide">Lecture…</p></div></section>
     <section class="bloc" id="jeux"><h2>Jeux</h2>
       <p class="vide">Mot mystère : retrouver les mots du cours à partir d'indices, seul (« Qui suis-je ? ») ou à deux
@@ -165,7 +172,7 @@ passent jamais par là.</p></footer>
 <script src="../acces.js"></script>
 <script src="../catalogue.js"></script>
 <script src="../commun/cles.js?v=65"></script>
-<script src="srs.js?v=65"></script>
+<script src="srs.js?v=6531"></script>
 <script src="../commun/mesures.js?v=65"></script>
 <script src="../commun/donnees.js?v=64.2"></script>
 <script src="../commun/connexion.js?v=64"></script>
@@ -309,7 +316,7 @@ passent jamais par là.</p></footer>
   function afficherSimulations(){
     var corps = $('simulations-corps'); corps.innerHTML = '';
     var lignes = [];
-    SRS.clesLocales(localStorage).filter(function(k){ return SRS.usageDeCle(k) === 'simulations'; }).forEach(function(k){
+    SRS.clesLocales(localStorage).filter(function(k){ return SRS.usageDeCle(k) === 'simulations' && k.indexOf('neruda.badges.') !== 0; }).forEach(function(k){
       var r = SRS.resumeSimulation(lire(k)); if(r) lignes.push({ cle:k, info: SRS.infoSimulation(k), r:r });
     });
     if(!lignes.length){ corps.appendChild(texte('p','vide','Aucune simulation commencée pour l\'instant.')); return; }
@@ -330,8 +337,49 @@ passent jamais par là.</p></footer>
     corps.appendChild(texte('p','aide','Défis réussis / essayés (missions et charges mystères comprises). Le code de fin se fabrique dans la simulation elle-même.'));
   }
 
+  /* ---------------------------------------------------------------- badges des activités guidées (v65.31)
+     Écrits par la page de l'activité dans le compte (clé neruda.badges.<uid>.<filière>.<activité>), arrivés ici par la
+     synchronisation des simulations ; seulement ceux du compte connecté. */
+  function afficherBadges(compte){
+    var bloc = $('badges'), corps = $('badges-corps'); corps.innerHTML = '';
+    var uid = compte && compte.etat().connecte ? compte.etat().uid : '';
+    var lignes = [];
+    if(uid) SRS.clesLocales(localStorage).forEach(function(k){
+      if(k.indexOf('neruda.badges.' + uid + '.') !== 0) return;
+      var b = SRS.lireBadges(lire(k)); if(b) lignes.push(b);
+    });
+    bloc.hidden = !lignes.length;
+    if(!lignes.length) return;
+    var liste = creer('div','suivi');
+    lignes.sort(function(a,b){ return (b.maj || 0) - (a.maj || 0); }).forEach(function(b){
+      var li = creer('div','rang');
+      var a = texte('a', null, b.titre || b.act); a.href = '../activites/guidee.html?a=' + encodeURIComponent((b.filiere || '') + '.' + (b.act || ''));
+      li.appendChild(a);
+      li.appendChild(texte('span','sous', FIL[b.filiere] || b.filiere || ''));
+      var ids = Object.keys(b.badges).sort(function(x, y){ return (b.badges[x].t || 0) - (b.badges[y].t || 0); });
+      var ch = creer('div','chiffres');
+      ch.appendChild(creer('span',null,'<b>' + ids.length + '</b> ' + (ids.length > 1 ? 'badges' : 'badge')));
+      if(b.total) ch.appendChild(creer('span',null,'<b>' + (b.faites || 0) + ' / ' + b.total + '</b> étapes'));
+      li.appendChild(ch);
+      var pas = creer('div','badges-liste');
+      ids.forEach(function(id){
+        var x = b.badges[id], d = x.t ? new Date(x.t) : null;
+        var s = texte('span', 'badge-guidee' + (id === 'fin' ? ' fin' : ''), (id === 'fin' ? '🏁 ' : '🏅 ') + (x.l || id));
+        if(d) s.title = 'obtenu le ' + d.toLocaleDateString('fr-FR') + ' à ' + d.toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'});
+        pas.appendChild(s);
+      });
+      li.appendChild(pas);
+      liste.appendChild(li);
+    });
+    corps.appendChild(liste);
+    corps.appendChild(texte('p','aide','Un badge par visa du professeur (préparation, appels…) et un quand l\'activité est terminée. La note, elle, arrive dans « Mes évaluations » quand le professeur la publie.'));
+  }
+
   /* ---------------------------------------------------------------- évaluations publiées */
+  var ORDRE_DEMARCHE = ['APP', 'ANA', 'REA', 'VAL', 'COM'];        // v65.31 : TP notés du BTS TSMA, dans l'ordre de la démarche
   function triCompetences(a, b){
+    var oa = ORDRE_DEMARCHE.indexOf(a), ob = ORDRE_DEMARCHE.indexOf(b);
+    if(oa >= 0 || ob >= 0) return (oa < 0 ? 99 : oa) - (ob < 0 ? 99 : ob);
     var na = parseInt(String(a).replace(/\D/g,''),10) || 0, nb = parseInt(String(b).replace(/\D/g,''),10) || 0;
     return (na - nb) || (a < b ? -1 : a > b ? 1 : 0);
   }
@@ -694,7 +742,7 @@ passent jamais par là.</p></footer>
     var ouvert = !C.enLigne || C.noms().length > 0;
     $('contenu').hidden = !ouvert;
     if(!ouvert) return;
-    var suite = function(){ afficherCahier(compte); afficherExternes(compte); afficherEvaluations(compte); afficherCartes(); afficherQcm(); afficherSimulations(); };
+    var suite = function(){ afficherCahier(compte); afficherExternes(compte); afficherEvaluations(compte); afficherCartes(); afficherQcm(); afficherSimulations(); afficherBadges(compte); };
     if(!catalogueLu){ catalogueLu = true; lireCatalogue().then(suite); } else suite();
   }
   C.surChangement(function(){ catalogueLu = false; });

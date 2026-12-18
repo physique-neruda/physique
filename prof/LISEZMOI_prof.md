@@ -518,3 +518,37 @@ questionnaires et animations du site.
   la page du cahier affiche « La base refuse la publication… » et « Mon espace » ne montre rien.
 - Tests : `node --test entrainement/tests/cahier-eleves.test.mjs` (dans l'atelier, le dernier test compare aussi au vrai
   noyau de la page : même texte que l'onglet Pronote).
+
+## v65.31 (16 décembre 2026) : TP noté au format des livrets (BTS TSMA ch. 3) — grille en points, badges, onglets, point automatique
+
+Pas de nouvelles règles : la v65.31 marche avec les règles **v12** (celles de la v65.30).
+
+- **Évaluer — profil « TP noté BTS TSMA (U32) — barème en points »** (`prof/u51.js`, profil `tsma`) : compétences APP,
+  ANA, REA, VAL, COM. Chaque indicateur porte ses points (`pts`) ; la note est la somme des points (acquis = tous,
+  partiel = la moitié, non = 0) ; un niveau fixé à la main remplace les points de la compétence par (ses points) ×
+  (taux du niveau). Le niveau de chaque compétence reste proposé comme pour l'U51 et part à l'élève à la publication.
+  L'éditeur ne montre que les compétences de la famille du profil (ET : C2…C18 ; TSMA : APP…COM) et un champ « pts » ;
+  il refuse une grille dont le barème ne fait pas 20. Registre et CSV : colonnes de la famille du profil (l'ET ne change
+  pas). Grille prête : `grille_tsma_tp-bidon.json` (Évaluer › Gérer › importer un fichier ; classe `tsma1` par défaut).
+- **Activité guidée « Le bidon sans étiquette »** (`bts-tsma.tp-bidon.json`, Activités guidées › Réglages › Importer) :
+  chaque visa porte ses `criteres` (codes de la grille) : liée à l'épreuve d'Évaluer dans les réglages de la séance, la
+  feuille du visa montre les bons critères à cocher.
+- **Badges** (`activites/guidee.js`) : un badge par visa obtenu et un « Activité terminée », écrits dans le compte de
+  l'élève (`simulations/{uid}`, clé `neruda.badges.<uid>.<filière>.<activité>`, jamais gardés sur un PC partagé) et
+  affichés dans « Mon espace » (bloc « Badges des activités guidées »). Un camarade déclaré sur le PC d'un groupe reçoit
+  ses visas de la séance mais ses badges n'arrivent dans son espace qu'après avoir ouvert l'activité une fois avec son
+  propre compte.
+- **Plan de l'activité dans la séance** (`prof/seance.js`) : le document `seances/{classe}--{activité}` porte `plan`
+  (parties, étapes, visas ; ni énoncé ni réponse), écrit à la création de la séance et rattrapé à l'ouverture de la page
+  Activités guidées pour une séance déjà créée.
+- **Cahier de textes v2.5** : en tête de la vue Séance, « Activités guidées — le point » (avec la synchronisation, compte
+  professeur) : pour chaque activité guidée des classes de la séance, élèves ayant fini chaque partie, visas, et la liste
+  des élèves (étapes faites, partie en cours, badges). « Reporter dans le pointage du … » pointe les parties à la date
+  choisie (1re fois, ou reprise), « à finir » tant que tous n'ont pas fini, remarque « terminée par n élèves sur N »
+  (jamais par-dessus une remarque écrite à la main). Lignes du classeur : clé `guidees` du bloc de données
+  (`{"tp-bidon": {"P": "TSMA|ch03|Act13", …}}`), sinon par l'intitulé (titre de l'activité + nom de la partie).
+  Calculs : `commun/guidee-point.js`, tests `entrainement/tests/guidee-point.test.mjs`. Classeur : TSMA ch. 3, lignes
+  Act13-15 (TP noté, parties P, M, C) et documents papier « TP noté — livret » (12 p.) et « TP noté — aides » (2 p.).
+- **Onglets d'une page de chapitre** (`index.html`) : champ `onglet` du catalogue (et `note_onglet`, une phrase en tête
+  de l'onglet). TSMA ch. 3 : onglet « Cours et exercices » (tout l'existant, l'entraînement et les corrigés) et onglet
+  « TP noté » (livret, fiche d'aides, activité guidée). Entrées à la main dans `catalogue.js`, après le bloc généré.

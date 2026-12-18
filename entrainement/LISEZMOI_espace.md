@@ -184,3 +184,12 @@ compte élève.
   questionnaires ; animations), calculés par `commun/cahier-eleves.js` à partir du catalogue de l'élève. Un document
   déjà proposé dans le même groupe n'est pas répété.
 - Séances d'un groupe (G1, G2) : montrées seulement aux élèves de ce groupe (ou à tous si le compte n'a pas de groupe).
+
+## v65.31 (16 décembre 2026) : badges des activités guidées
+
+Bloc « Badges des activités guidées » (caché s'il n'y en a aucun) : pour chaque activité, ses badges (un par visa du
+professeur, un « Activité terminée »), le nombre d'étapes faites et un lien vers l'activité. Les badges sont écrits par
+la page de l'activité dans le compte (`simulations/{uid}`, clé `neruda.badges.<uid>.<filière>.<activité>`) et arrivent
+ici par la synchronisation des simulations (`srs.js` : `usageDeCle`, `fusionnerBadges` — un badge obtenu le reste) ;
+seuls ceux du compte connecté s'affichent. Le bloc « Simulations » ne les compte pas. Les compétences APP, ANA, REA,
+VAL, COM des TP notés TSMA s'affichent dans l'ordre de la démarche dans « Mes évaluations ».

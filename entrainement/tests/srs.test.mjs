@@ -274,3 +274,16 @@ test("v65 : animations à jeux (neruda.anim.*) et outils v2", () => {
   const f = SRS.fusionner("neruda.anim.principe-inertie", { j1: { ok: false, essais: 1, etoiles: 0 } }, { j1: { ok: true, essais: 1, etoiles: 2 } });
   assert.deepEqual(f.j1, { ok: true, essais: 1, etoiles: 2 });
 });
+
+test("v65.31 : badges des activités guidées (clé, fusion)", () => {
+  const k = "neruda.badges.u1.bts-tsma.tp-bidon";
+  assert.equal(SRS.usageDeCle(k), "simulations");
+  const a = { v: 1, uid: "u1", act: "tp-bidon", maj: 10, faites: 5, total: 23, badges: { prep: { l: "Préparation", t: 100 } } };
+  const b = { v: 1, uid: "u1", act: "tp-bidon", maj: 20, faites: 9, total: 23, badges: { prep: { l: "Préparation", t: 150 }, appel1: { l: "Appel 1", t: 200 } } };
+  const f = SRS.fusionner(k, a, b);
+  assert.deepEqual(Object.keys(f.badges).sort(), ["appel1", "prep"]);
+  assert.equal(f.badges.prep.t, 100);           // le plus ancien reste
+  assert.equal(f.faites, 9); assert.equal(f.maj, 20);
+  assert.equal(SRS.fusionner(k, null, b).faites, 9);
+  assert.deepEqual(SRS.normaliser(k, JSON.stringify(a)).badges.prep.l, "Préparation");
+});

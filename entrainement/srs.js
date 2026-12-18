@@ -475,6 +475,33 @@
 
   /* v65 : animation à jeux sans horodatage ({<jeu>: {ok, essais, etoiles}}) : fusion jeu par jeu, sans rien
      perdre (réussi d'un côté = réussi ; essais et étoiles au maximum). */
+  /* v65.31 : badges d'une activité guidée, clé neruda.badges.<uid>.<filière>.<activité> ; écrits par la page de l'activité
+     directement dans le compte (simulations/{uid}), jamais sur un PC partagé ; « Mon espace » les affiche.
+     {v: 1, uid, filiere, act, titre, maj, fin, faites, total, badges: {<visa>: {l: libellé, t: date (ms)}}}
+     Fusion : un badge obtenu le reste (le plus ancien), le reste vient de la version la plus récente. */
+  SRS.lireBadges = function (brut) {
+    var v = brut;
+    if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
+    if (!v || typeof v !== "object" || !v.badges || typeof v.badges !== "object") return null;
+    return v;
+  };
+  SRS.fusionnerBadges = function (a, b) {
+    a = SRS.lireBadges(a); b = SRS.lireBadges(b);
+    if (!a) return b; if (!b) return a;
+    var r = {}, rec = nombre(b.maj, 0) > nombre(a.maj, 0) ? b : a, k;
+    for (k in rec) if (Object.prototype.hasOwnProperty.call(rec, k) && k !== "badges") r[k] = rec[k];
+    r.badges = {};
+    [a, b].forEach(function (x) {
+      for (var id in x.badges) {
+        if (!Object.prototype.hasOwnProperty.call(x.badges, id) || !x.badges[id]) continue;
+        var y = r.badges[id];
+        if (!y || nombre(x.badges[id].t, 0) < nombre(y.t, 0)) r.badges[id] = x.badges[id];
+      }
+    });
+    r.fin = Math.max(nombre(a.fin, 0), nombre(b.fin, 0)) || 0;
+    r.maj = Math.max(nombre(a.maj, 0), nombre(b.maj, 0));
+    return r;
+  };
   SRS.fusionnerAnim = function (a, b) {
     if (typeof a === "string") { try { a = JSON.parse(a); } catch (e) { a = null; } }
     if (typeof b === "string") { try { b = JSON.parse(b); } catch (e) { b = null; } }
@@ -641,6 +668,7 @@
     if (cle === "neruda.journal") return "journal";
     if (cle === "neruda.activite") return "activite";                       // v65
     if (cle.indexOf("neruda.qstat.") === 0) return "activite";             // v65 : voyage avec les mesures (activite/{uid})
+    if (cle.indexOf("neruda.badges.") === 0) return "simulations";     // v65.31 : badges des activités guidées
     if (SRS.estCleSimulation(cle)) return "simulations";
     return "";
   };
@@ -651,7 +679,9 @@
       case "serie": return SRS.fusionnerSerie(a, b);
       case "journal": return SRS.fusionnerJournal(a, b);
       case "activite": return cle.indexOf("neruda.qstat.") === 0 ? SRS.fusionnerQstat(a, b) : SRS.fusionnerActivite(a, b);
-      case "simulations": return cle.indexOf("neruda.anim.") === 0 ? SRS.fusionnerAnim(a, b) : SRS.fusionnerSimulation(a, b);
+      case "simulations":
+        if (cle.indexOf("neruda.badges.") === 0) return SRS.fusionnerBadges(a, b);
+        return cle.indexOf("neruda.anim.") === 0 ? SRS.fusionnerAnim(a, b) : SRS.fusionnerSimulation(a, b);
       default: return b === undefined ? a : b;
     }
   };

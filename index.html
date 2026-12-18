@@ -36,6 +36,11 @@ form.porte.code-prof{max-width:440px;margin-top:16px}
 .debloques.rate b{color:var(--alerte)}
 .ligne.neuf > a.ligne-lien{background:var(--vert-doux)}
 .note-corr{font-size:.9rem;color:var(--ardoise);margin:0 0 10px}
+/* v65.31 : onglets d'une page de chapitre (champ « onglet » du catalogue) */
+.onglets-chap{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0 4px;border-bottom:2px solid var(--trait)}
+.onglets-chap button{font:inherit;font-weight:600;font-size:.98rem;padding:9px 14px;border:1px solid var(--trait);border-bottom:0;border-radius:10px 10px 0 0;background:var(--surface);color:var(--ardoise);cursor:pointer;margin-bottom:-2px}
+.onglets-chap button[aria-selected="true"]{color:var(--encre);border-color:var(--trait);border-bottom:2px solid var(--fond, #fff);background:var(--fond, #fff);box-shadow:inset 0 3px 0 var(--orange, #E8750A)}
+.onglet-note{color:var(--ardoise);font-size:.92rem;margin:8px 0 0}
 </style>
 </head>
 <body>
@@ -508,6 +513,28 @@ function vueChapitreRendu(){
     + '<div class="c-classe"><span class="lib">Classe</span> ' + echappe(f.nom) + '</div>'
     + '<div class="c-contenu"><span class="lib">Dans ce chapitre</span>' + compteDe(g.docs) + '</div>'
     + '</section>' + noteFermee(f);
+  /* v65.31 : ONGLETS. Un document du catalogue peut porter « onglet » (ex. « TP noté ») : la page du chapitre montre
+     alors un onglet « Cours et exercices » (les documents sans onglet, l'entraînement et les corrigés) et un onglet par
+     valeur. Sans aucun document à onglet, la page ne change pas. */
+  var onglets = [];
+  g.docs.forEach(function(d){ if(d.onglet && onglets.indexOf(d.onglet) < 0) onglets.push(d.onglet); });
+  var ongletCourant = "";
+  if(onglets.length){
+    var cleOng = "neruda.onglet." + f.id + "/" + g.cle;
+    try { ongletCourant = sessionStorage.getItem(cleOng) || ""; } catch(e){ }
+    if(ongletCourant && onglets.indexOf(ongletCourant) < 0) ongletCourant = "";
+    html += '<div class="onglets-chap" role="tablist" aria-label="Documents du chapitre">'
+      + [""].concat(onglets).map(function(o){
+          return '<button type="button" role="tab" data-onglet="' + echappe(o) + '" aria-selected="' + (o === ongletCourant) + '">' + echappe(o || "Cours et exercices") + '</button>';
+        }).join("") + '</div>';
+  }
+  g = { cle: g.cle, nom: g.nom, rubrique: g.rubrique, rubriques: g.rubriques,
+        docs: g.docs.filter(function(d){ return (d.onglet || "") === ongletCourant; }) };
+  if(ongletCourant){
+    var noteOng = g.docs.filter(function(d){ return d.note_onglet; })[0];
+    if(noteOng) html += '<p class="onglet-note">' + echappe(noteOng.note_onglet) + '</p>';
+    entr = [];
+  }
   if(entr.length){
     var cartes = entr.filter(function(d){ return d.type === "cartes"; });
     var qcm = entr.filter(function(d){ return d.type === "qcm"; });
@@ -527,8 +554,14 @@ function vueChapitreRendu(){
     html += '<h2 class="section-titre">' + echappe(r) + '</h2><div class="liste">'
       + avecPaires(docs).map(function(x){ return ligneDoc(x.doc, {associe: x.associe}); }).join("") + '</div>';
   });
-  html += blocCorriges(f, g);
+  if(!ongletCourant) html += blocCorriges(f, g);
   vue(html);
+  Array.prototype.forEach.call(document.querySelectorAll(".onglets-chap button"), function(b){
+    b.onclick = function(){
+      try { sessionStorage.setItem("neruda.onglet." + f.id + "/" + g.cle, b.getAttribute("data-onglet")); } catch(e){ }
+      vueChapitreRendu();
+    };
+  });
   var fc = document.getElementById("f-code-corrige");
   if(fc) fc.onsubmit = function(ev){ ev.preventDefault(); debloquer(fc); };
   if(defilerCorriges){ defilerCorriges = false; var z = document.getElementById("corriges"); if(z) z.scrollIntoView({block: "start"}); }

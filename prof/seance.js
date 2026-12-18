@@ -25,6 +25,8 @@
    identifiants du site, règles v11). Chacun d'eux, s'il n'a pas d'avancement à lui, est suivi ici avec l'avancement
    du PC (entrée « avec » dans SUIVIS, construite par equipes()) : même étape, même demande de visa ; le visa, le
    renvoi, le déblocage et le poste s'écrivent pour toute l'équipe, et les critères d'Évaluer pour chacun.
+   v65.31 : le PLAN de l'activité (parties, étapes, visas ; ni énoncé ni réponse) est copié dans le document de la séance
+   (champ plan) pour le point automatique du cahier de textes (commun/guidee-point.js).
    ===================================================================== */
 import {
   db, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot, writeBatch, getDocs, updateDoc, deleteField, FieldPath,
@@ -133,6 +135,7 @@ function chargerContenu(k) {
   if (!k.chargement) k.chargement = lireContenu(k.a).then(c => {
     k.CONTENU = c.CONTENU; k.IMGS = c.IMGS; k.erreur = "";
     if (k.SEANCE && k.SEANCE.etat === "ouverte") assurerSecours(k);
+    assurerPlan(k);
     rendre();
   }, e => {
     k.erreur = e.message === "absent" || /404|introuvable|absent/i.test(e.message || "") ? "Le fichier de cette activité n'est pas (encore) sur le site." : (e.message || "erreur");
@@ -205,7 +208,7 @@ function abonner(k) {
     if (CTX.get(k.id) !== k || k.sid !== ici) return;
     k.SEANCE = snap.exists() ? snap.data() : null; k.seanceLue = true;
     if (k === K) afficherSynchro($("sync"), snap.metadata);
-    if (k.SEANCE) { suivre(k); chargerContenu(k); }
+    if (k.SEANCE) { suivre(k); chargerContenu(k); assurerPlan(k); }
     if (k.SEANCE && (k.SEANCE.epreuve || "") !== (k.GRILLE ? k.GRILLE.id : "")) abonnerGrille(k, k.SEANCE.epreuve || "");
     if (k.SEANCE && k.SEANCE.etat === "ouverte") assurerSecours(k);
     rendre();
@@ -273,6 +276,23 @@ async function epreuveParDefaut(k) {
   if (!id) return "";
   return (await grillesDeLaClasse()).some(g => g.id === id) ? id : "";
 }
+/* v65.31 : le PLAN de l'activité (parties, étapes, visas — ni énoncé ni réponse) est copié dans le document de la séance :
+   le cahier de textes de l'espace prof y lit où en est chaque élève sans déchiffrer l'activité (« Faire le point »). */
+function planDe(C) {
+  if (!C || !Array.isArray(C.etapes) || !Array.isArray(C.parties)) return null;
+  const visas = {};
+  Object.keys(C.visas || {}).forEach(v => { visas[v] = String((C.visas[v] || {}).titre || v).replace(/<[^>]+>/g, "").slice(0, 80); });
+  return { v: 1, parties: C.parties.map(p => ({ id: String(p.id), court: String(p.court || p.id).slice(0, 60) })),
+           etapes: C.etapes.map(e => Object.assign({ i: String(e.id), p: String(e.partie || "") }, e.type === "visa" && e.visa ? { v: String(e.visa) } : {}, e.facultatif ? { f: 1 } : {})),
+           visas };
+}
+function assurerPlan(k) {
+  if (!k || !k.CONTENU || !k.SEANCE || k.planEnvoi) return;
+  const p = planDe(k.CONTENU);
+  if (!p || JSON.stringify(k.SEANCE.plan || null) === JSON.stringify(p)) return;
+  k.planEnvoi = true;
+  majSeance({ plan: p }, k).catch(e => console.warn("plan de la séance non écrit", e && e.code)).finally(() => { k.planEnvoi = false; });
+}
 async function creerSeance(k, ouverte) {
   k = k || K;
   await chargerContenu(k);
@@ -280,7 +300,7 @@ async function creerSeance(k, ouverte) {
   const P = k.CONTENU.ouvrir === "toutes" ? k.CONTENU.parties.map(p => p.id) : [k.CONTENU.parties[0].id];
   await setDoc(doc(db, "seances", k.sid), { v: 1, activite: k.a.id, classe, titre: k.a.titre, etat: ouverte ? "ouverte" : "fermee",
     parties: P, mode: "formatif", conclusions: true, toutOuvrir: false, epreuve: await epreuveParDefaut(k), seuil: 10,
-    cree: maintenant(), maj: maintenant() });
+    plan: planDe(k.CONTENU), cree: maintenant(), maj: maintenant() });
 }
 async function ouvrirSerie(serie) {
   const ks = [...CTX.values()].filter(k => k.a.serie === serie);

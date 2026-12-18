@@ -16,6 +16,8 @@
    (« paul.c ») : champ groupe de son avancement (règles v11). La page du professeur compte alors son avancement, ses
    demandes de visa et ses visas pour chacun d'eux (prof/seance.js). Sans les règles v11, l'avancement part sans le
    groupe (l'élève n'est pas bloqué) et le professeur ne voit que lui.
+   v65.31 : un BADGE par visa obtenu et un badge « Activité terminée », écrits dans le compte de l'élève
+   (simulations/{uid}, clé neruda.badges.<uid>.<filière>.<activité>) et affichés dans « Mon espace » (noterBadges).
    ===================================================================== */
 const SDK = "https://www.gstatic.com/firebasejs/10.12.2/";
 const $ = id => document.getElementById(id);
@@ -127,6 +129,7 @@ function sauver(immediat) {
   S.moi.pos = c ? c.id : "fin";
   if (!c && !S.moi.fin) S.moi.fin = maintenant();
   ecrireLocal();
+  noterBadges();
   if (S.local || S.apercu || !S.db || enLecture()) return;
   clearTimeout(S.attenteEcriture);
   S.attenteEcriture = setTimeout(envoyer, immediat ? 0 : 1200);
@@ -146,6 +149,36 @@ async function envoyer() {
     }
     console.warn("activité guidée : écriture refusée", e && e.code); etatSync(e && e.code);
   }
+}
+/* v65.31 : BADGES. Un badge par visa obtenu (appel, préparation…) et un badge « Activité terminée ». Ils partent
+   directement dans le compte de l'élève (simulations/{uid}, clé neruda.badges.<uid>.<filière>.<activité>, même forme que
+   entrainement/srs.js : SRS.fusionnerBadges) : rien n'est gardé sur le PC, qui peut être celui d'un groupe ;
+   « Mon espace » les affiche. Écrit seulement quand la liste change. */
+function badgesActuels() {
+  const b = {};
+  for (const e of ETAPES) {
+    if (e.type !== "visa" || !fait(e.id)) continue;
+    const V = (ACT.visas || {})[e.visa] || {}, x = S.moi.e[e.id] || {};
+    b[e.visa] = { l: String(V.titre || e.titre || e.visa).replace(/<[^>]+>/g, "").slice(0, 80), t: x.t1 || maintenant() };
+  }
+  const reste = ETAPES.filter(e => !e.facultatif && !fait(e.id)).length;
+  if (!reste && ETAPES.length) b.fin = { l: "Activité terminée", t: S.moi.fin || maintenant() };
+  return b;
+}
+async function noterBadges() {
+  if (S.local || S.apercu || !S.db || !S.compte || !S.compte.uid) return;
+  const b = badgesActuels(), sig = Object.keys(b).sort().join(",");
+  if (sig === S.sigBadges) return;
+  const avant = S.sigBadges; S.sigBadges = sig;
+  if (avant === undefined && !sig) return;          // au chargement, rien à écrire tant qu'aucun badge n'est obtenu
+  const faites = ETAPES.filter(e => fait(e.id)).length;
+  const i = PARAM.indexOf("."), fil = PARAM.slice(0, i), act = PARAM.slice(i + 1);
+  const val = { v: 1, uid: S.compte.uid, filiere: fil, act, titre: ACT.titre || act, maj: maintenant(),
+                fin: S.moi.fin || 0, faites, total: ETAPES.length, badges: b };
+  const cle = "neruda.badges." + S.compte.uid + "." + PARAM;     // l'uid dans la clé : un PC partagé ne mélange rien
+  try {
+    await S.F.setDoc(S.F.doc(S.db, "simulations", S.compte.uid), { v: 2, maj: maintenant(), cles: { [cle]: val } }, { merge: true });
+  } catch (e) { console.warn("activité guidée : badges non enregistrés", e && e.code); S.sigBadges = avant; }
 }
 function etatSync(err) {
   const q = $("qui"); if (!q) return;

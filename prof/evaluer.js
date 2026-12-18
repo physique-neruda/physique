@@ -23,8 +23,8 @@ import {
 import {
   NIVEAUX, COMPETENCES, PROFILS, CRITERES, NOMCOMP, poids, comps, inds, nbTot, nbObs, propose, niveau,
   arretee, note, fmt, commence, copiePubliee, fichePubliee, copieAJour, ligneRegistre, controlerGrille,
-  feuille as indsFeuille, nbFeuille, aFixer
-} from "./u51.js?v=63";                 // v63 : adresse nouvelle, jamais un ancien u51.js en cache
+  feuille as indsFeuille, nbFeuille, aFixer, enPoints, compsFamille, ptsDe, pointsComp
+} from "./u51.js?v=6531";             // v65.31 : profil TSMA en points (adresse nouvelle, jamais un ancien u51.js en cache)
 
 const $ = id => document.getElementById(id);
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -275,15 +275,15 @@ function construireFeuille() {
   }
   comps(ep).forEach(c => {
     const chips = id => `<div class="niveaux">${NIVEAUX.map(n => `<button type="button" class="niv" data-c="${c}" data-n="${n[0]}" data-i="${esc(id)}">${n[0]}<span>${Math.round(n[2] * 100)} %</span></button>`).join("")}</div>`;
-    h += `<div class="comp" data-c="${c}"><h3>${c}<span class="poids">${Math.round(poids(ep)[c] * 100)} % de la note</span></h3>
+    h += `<div class="comp" data-c="${c}"><h3>${c}<span class="poids">${enPoints(ep) ? pointsComp(ep, c) + " pt" + (pointsComp(ep, c) > 1 ? "s" : "") : Math.round(poids(ep)[c] * 100) + " % de la note"}</span></h3>
       <div class="intit">${esc(NOMCOMP[c])}</div>
       ${multi ? M.map(id => `<div class="nivrow"><span class="qn">${esc(prenomDe(id))}</span>${chips(id)}</div>`).join("")
               : chips(M[0]) + `<div class="etiq" data-etiq="${c}"></div>`}
       ${inds(ep, c).map(x => multi
-        ? `<div class="ind multi"><div class="t">${esc(x.t)}<small>${x.q ? "q. " + esc(x.q) + " · " : ""}${esc(x.d || "")}</small></div>
+        ? `<div class="ind multi"><div class="t">${esc(x.t)}<small>${ptsDe(x) ? ptsDe(x) + " pt · " : ""}${x.q ? "q. " + esc(x.q) + " · " : ""}${esc(x.d || "")}</small></div>
            <div class="tris"><div class="trig tous"><span>Groupe</span>${tri(x.id, "*")}</div>
            ${M.map(id => `<div class="trig"><span>${esc(prenomDe(id))}</span>${tri(x.id, id)}</div>`).join("")}</div></div>`
-        : `<div class="ind"><div class="t">${esc(x.t)}<small>${x.q ? "q. " + esc(x.q) + " · " : ""}${esc(x.d || "")}</small></div>${tri(x.id, M[0])}</div>`).join("")}
+        : `<div class="ind"><div class="t">${esc(x.t)}<small>${ptsDe(x) ? ptsDe(x) + " pt · " : ""}${x.q ? "q. " + esc(x.q) + " · " : ""}${esc(x.d || "")}</small></div>${tri(x.id, M[0])}</div>`).join("")}
       ${rappelFeuille(ep, c)}
     </div>`;
   });
@@ -430,7 +430,7 @@ function rendreBilan() {
   const moy = notes.length ? fmt(notes.reduce((a, b) => a + b, 0) / notes.length) : "—";
   $("resume").innerHTML =
     `<div><b>${notes.length}/${ELEVES.length}</b>notes complètes</div><div><b>${moy}</b>moyenne</div>
-     <div><b>${cs.map(c => Math.round(poids(ep)[c] * 100)).join(" / ")}</b>${esc(PROFILS[ep.profil][0].toLowerCase())}</div>
+     <div><b>${cs.map(c => enPoints(ep) ? pointsComp(ep, c) : Math.round(poids(ep)[c] * 100)).join(" / ")}</b>${esc(PROFILS[ep.profil][0].toLowerCase())}</div>
      <div><b>${publies}</b>publiée${publies > 1 ? "s" : ""}${perimes ? " (" + perimes + " à mettre à jour)" : ""}</div>`;
   $("publier").textContent = publies ? "Mettre à jour la publication…" : "Publier aux élèves…";
   $("depublier").hidden = !publies && !FICHE;
@@ -469,10 +469,10 @@ $("b-copie").addEventListener("click", async () => {
   toast((await copier(L.map(r => r.map(cellule).join("\t")).join("\n"))) ? L.length + " ligne(s) copiée(s)" : "Copie refusée par cet appareil");
 });
 $("b-csv").addEventListener("click", () => {
-  const L = rangees();
+  const L = rangees(), ep = EP();
   if (!L.length) return toast("Aucune évaluation à enregistrer");
-  telecharger("U51_" + classe + "_" + epId + "_" + auj() + ".csv",
-    csv([["Date", "Épreuve", "Élève", "C2", "C13", "C17", "C18", "Note", "Indicateurs", "Commentaire"]].concat(L)), "text/csv;charset=utf-8");
+  telecharger((ep && enPoints(ep) ? "TP_" : "U51_") + classe + "_" + epId + "_" + auj() + ".csv",
+    csv([["Date", "Épreuve", "Élève", ...compsFamille(ep.profil), "Note", "Indicateurs", "Commentaire"]].concat(L)), "text/csv;charset=utf-8");
 });
 $("b-vide").addEventListener("click", () => confirmer(
   "Effacer toutes les évaluations de cette épreuve ? Pensez à les avoir copiées dans le registre. (Les groupes et une éventuelle publication sont conservés.)",
@@ -548,6 +548,7 @@ async function changerEpreuve() {
 }
 
 const PROFIL_LIB = p => PROFILS[p][0] + " (" + COMPETENCES.map(c => c[0]).filter(c => PROFILS[p][1][c] > 0).map(c => c + " " + Math.round(PROFILS[p][1][c] * 100) + " %").join(", ") + ")";
+const pointsTexte = v => String(Math.round(v * 100) / 100).replace(".", ",");
 function gerer() {
   const ids = epreuvesDe(classe);
   let h = `<div class="tete"><div class="qui"><b>Épreuves — ${esc(libClasse(classe))}</b><div class="sous">${ids.length} épreuve${ids.length > 1 ? "s" : ""}</div></div></div>`;
@@ -600,7 +601,8 @@ function propre(g) {
     out.indicateurs[c] = L.map(x => Array.isArray(x) ? { id: x[0], t: x[1], q: x[2], d: x[3], f: x[4] } : x)
       .filter(x => x && typeof x === "object")
       .map(x => Object.assign({ id: String(x.id || "").trim().replace(/[^A-Za-z0-9_-]/g, "").slice(0, 24), t: String(x.t || "").trim(),
-                   q: String(x.q || "").trim(), d: String(x.d || "").trim() }, x.f ? { f: true } : {}))   // f : sur la feuille (v63)
+                   q: String(x.q || "").trim(), d: String(x.d || "").trim() }, x.f ? { f: true } : {},   // f : sur la feuille (v63)
+                   ptsDe(x) ? { pts: ptsDe(x) } : {}))                                                   // pts : profil en points (v65.31)
       .filter(x => x.id || x.t);
   });
   return out;
@@ -641,6 +643,7 @@ function editer(id, dupliquer) {
       const c = l.dataset.c, k = +l.dataset.k, x = g.indicateurs[c][k];
       x.t = l.querySelector(".t").value; x.q = l.querySelector(".q").value; x.d = l.querySelector(".crit").value;
       if (l.querySelector(".fe").checked) x.f = true; else delete x.f;
+      const pe = l.querySelector(".pts"); if (pe) { const n = parseFloat(String(pe.value).replace(",", ".")); if (n > 0) x.pts = n; else delete x.pts; }
     });
   };
   const codeLibre = c => {
@@ -655,13 +658,15 @@ function editer(id, dupliquer) {
     const p = PROFILS[g.profil][1];
     f.querySelector("#e-inds").innerHTML = `<p class="aide">Chaque indicateur se coche <b>au poste</b>, ou s'évalue <b>sur la feuille</b> (case « feuille » :
       rappel dans la fiche, rien à cocher). Une compétence sans indicateur à cocher se note en fixant son niveau à la main.</p>` +
-      COMPETENCES.map(([c, nom]) => {
+      (enPoints(g) ? `<p class="aide">Profil en points : chaque indicateur porte ses points (acquis = tous, partiel = la moitié). Total actuel : <b>${pointsTexte(COMPETENCES.reduce((t, [c]) => t + (g.indicateurs[c] || []).filter(x => !x.f).reduce((u, x) => u + ptsDe(x), 0), 0))}</b> / 20.</p>` : "") +
+      COMPETENCES.filter(([c]) => compsFamille(g.profil).includes(c) || (g.indicateurs[c] || []).length).map(([c, nom]) => {
       const L = g.indicateurs[c] || [], nf = L.filter(x => x.f).length, np = L.length - nf;
       return `<div class="ed-comp${p[c] > 0 ? "" : " zero"}">
-      <h3>${c} · ${Math.round(p[c] * 100)} %${p[c] > 0 ? (L.length ? ` · ${np} au poste, ${nf} sur la feuille` : " · niveau fixé à la main") : " — non évaluée dans ce profil"}</h3><div class="etiq">${esc(nom)}</div>
+      <h3>${c} · ${Math.round((p[c] || 0) * 100)} %${p[c] > 0 ? (L.length ? ` · ${np} au poste, ${nf} sur la feuille` : " · niveau fixé à la main") : " — non évaluée dans ce profil"}</h3><div class="etiq">${esc(nom)}</div>
       ${L.map((x, k) => `<div class="ed-ligne${x.f ? " fe-on" : ""}" data-c="${c}" data-k="${k}"><span class="code">${esc(x.id)}</span>
         <input class="champ-texte t" value="${esc(x.t)}" placeholder="Ce que l'examinateur observe" aria-label="Indicateur ${esc(x.id)}">
         <input class="champ-texte q" value="${esc(x.q)}" placeholder="q." aria-label="Question">
+        ${enPoints(g) ? `<input class="champ-texte pts" inputmode="decimal" value="${esc(x.pts || "")}" placeholder="pts" aria-label="Points de ${esc(x.id)}" style="max-width:4.5em">` : ""}
         <button type="button" class="mini danger" data-retirer="${c}:${k}" aria-label="Retirer ${esc(x.id)}">×</button>
         <label class="fe-lab" title="Évalué sur le document réponse : rappel dans la fiche, rien à cocher"><input type="checkbox" class="fe"${x.f ? " checked" : ""} aria-label="${esc(x.id)} : sur la feuille"> feuille</label>
         <input class="champ-texte crit" list="crit-${c}" value="${esc(x.d)}" placeholder="Critère national visé" aria-label="Critère national"></div>`).join("")}
@@ -679,7 +684,7 @@ function editer(id, dupliquer) {
   f.querySelector("#e-ok").onclick = async () => {
     lireForm();
     const final = propre(g);
-    COMPETENCES.forEach(([c]) => { if (!(PROFILS[final.profil][1][c] > 0) && !final.indicateurs[c].length) delete final.indicateurs[c]; });
+    COMPETENCES.forEach(([c]) => { if (!(PROFILS[final.profil][1][c] > 0) && (!final.indicateurs[c].length || !compsFamille(final.profil).includes(c))) delete final.indicateurs[c]; });
     const err = controlerGrille(final);
     if (err.length) { f.querySelector("#e-err").textContent = err.join(" ; "); return; }
     if (!cible && !baseLue()) return;
