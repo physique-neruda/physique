@@ -552,3 +552,36 @@ Pas de nouvelles règles : la v65.31 marche avec les règles **v12** (celles de 
 - **Onglets d'une page de chapitre** (`index.html`) : champ `onglet` du catalogue (et `note_onglet`, une phrase en tête
   de l'onglet). TSMA ch. 3 : onglet « Cours et exercices » (tout l'existant, l'entraînement et les corrigés) et onglet
   « TP noté » (livret, fiche d'aides, activité guidée). Entrées à la main dans `catalogue.js`, après le bloc généré.
+
+## v65.37 (18 décembre 2026) : Questions en direct, jeu chrono
+
+Un quatrième mode de séance, « 🏆 Jeu chrono » (Préparer › choisir les questions › mode Jeu chrono › Lancer, puis
+« Écran du vidéoprojecteur ↗ ») : la classe joue ensemble, une question à la fois.
+
+- **Écran projeté** : salle d'attente (QR code, prénoms des élèves qui ont rejoint, équipes), puis pour chaque question
+  l'énoncé, le compte à rebours et les propositions en couleur avec une forme (rond bleu, triangle orange, carré violet,
+  losange vert…). Quand le temps est fini, ou dès que tous les joueurs ont répondu, la correction passe toute seule :
+  histogramme des réponses, bonne réponse mise en avant, explication. Ensuite le classement (5 premiers, ou les équipes
+  et les 3 meilleurs joueurs), puis la question suivante ; à la fin, le podium. Barre d'espace, Entrée ou flèche droite =
+  bouton suivant ; « Sans le classement » saute le classement ; « Masquer les noms » reste disponible.
+- **Téléphone** : seulement les boutons de couleur et forme (Vrai/Faux écrits pour un vrai-faux ; plusieurs choix puis
+  « Valider » pour une question à plusieurs réponses ; champ de saisie pour une valeur numérique), le chrono, puis
+  « Juste ✓ +points » ou « Faux ✗ », sa place et ses points. Connexion habituelle du compte élève.
+- **Points** : bonne réponse = 1000 points tout de suite, 500 à la dernière seconde (linéaire) ; bonus de série +100 par
+  bonne réponse d'affilée après la première (500 au plus). Faux, « je ne sais pas », trop tard ou pas de réponse = 0 et
+  la série repart à zéro. Les questions sans bonne réponse connue (réponse courte) ne comptent pas et ne cassent pas la
+  série : mieux vaut les éviter dans un jeu (un avertissement le rappelle au lancement).
+- **Réglages** : temps par question (10 s à 2 min), chacun pour soi ou 2 à 6 équipes, équipes choisies par les élèves
+  dans la salle d'attente ou faites au hasard. Score d'une équipe = moyenne de ses joueurs (une équipe nombreuse n'est
+  pas avantagée).
+- **Temps de réponse** : mesuré par le téléphone depuis qu'il a reçu la question (champ `d`, en ms, dans la réponse),
+  donc indépendant de l'heure des appareils.
+- **Après la partie** (« Terminer et archiver ») : Séances passées garde, en plus des réponses, les points et le rang de
+  chaque élève, le podium (ou les équipes), et la liste « Notions à revoir » (questions réussies par moins de 60 % de la
+  classe, avec le « À revoir : … » de l'explication), aussi affichée pour les autres modes. Export CSV avec Points et Rang.
+  Rien n'est écrit dans Évaluer (grilles de compétences) : la synthèse est dans Séances passées.
+- **Base** : aucune nouvelle règle (règles v13 inchangées). Le déroulé du jeu est dans `direct/{classe}` (phase
+  `attente`, `classement`, `podium`, objet `jeu` : durée, équipes, totaux sans nom pour que chaque téléphone calcule sa
+  place) ; l'équipe choisie par l'élève est `r.eq` dans sa réponse.
+- Calculs communs : `entrainement/direct-commun.js` (`pointsReponse`, `bilanJeu`, `classementJeu`), tests dans
+  `entrainement/tests/direct.test.mjs`.

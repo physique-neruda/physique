@@ -147,6 +147,65 @@ body.ecran header,body.ecran nav.bas{display:none}
 .ec .ec-grille td.c{text-align:center;font-weight:750;white-space:nowrap;color:#fff;min-width:3.2em}
 .ec .ec-grille td.c.ok{background:#2e9d5f;color:#fff}.ec .ec-grille td.c.ko{background:#c0392b;color:#fff}.ec .ec-grille td.c.att{background:#2f6fa8;color:#fff}
 .ec .ec-grille td.num{text-align:right;font-weight:800;background:none;min-width:4em}
+/* v65.37 : jeu chrono — page du professeur */
+.jeu-ch{display:flex;align-items:center;gap:12px;margin:10px 0}
+.jeu-ch #jeu-chrono{font-size:28px;font-weight:800;color:var(--bleu);min-width:64px;font-variant-numeric:tabular-nums}
+.jeu-chb{flex:1;height:12px;background:var(--doux);border-radius:6px;overflow:hidden}
+.jeu-chb i{display:block;height:100%;width:100%;background:var(--bleu);transition:width .25s linear}
+.jeu-l{display:flex;flex-direction:column;gap:4px;margin:6px 0}
+.jeu-l div{display:grid;grid-template-columns:34px 1fr auto;gap:8px;align-items:center;padding:6px 10px;border-radius:9px;background:var(--fond);border-left:5px solid var(--c,var(--bord));font-size:14px}
+.jeu-l div span small{color:var(--gris)}
+.jeu-l div b:last-child{font-variant-numeric:tabular-nums}
+.qui span.eq,.jec-eqs span{border-left:5px solid var(--c)}
+.notions{display:flex;flex-direction:column;gap:5px}
+.notions div{display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:start;padding:7px 10px;border:1px solid var(--bord);border-radius:9px;font-size:14px}
+.notions div b{color:var(--rouge);font-variant-numeric:tabular-nums}
+.notions small{display:block;color:var(--gris);font-size:12.5px;margin-top:2px}
+/* v65.37 : jeu chrono — écran du vidéoprojecteur */
+.jec .ec-q{display:flex;flex-direction:column}
+.jec-titre{font-size:3vw;font-weight:800;margin:0 0 1vw;color:#fff}
+.jec-noms{display:flex;flex-wrap:wrap;gap:.8vw;margin-top:1.5vw}
+.jec-noms span{background:#1d2a3a;border-radius:99px;padding:.5vw 1.3vw;font-size:1.8vw;font-weight:650;animation:ec-ap .4s}
+.jec-eqs{display:flex;flex-wrap:wrap;gap:1vw;margin:1vw 0}
+.jec-eqs span{background:#1d2a3a;border-radius:.8vw;padding:.6vw 1.2vw;font-size:1.8vw;font-weight:700;border-left-width:.6vw}
+.jec-corps .ec-q .e{font-size:2.4vw;margin:0 0 1vw}
+.jec-chrono{display:flex;align-items:center;gap:1.5vw;margin:0 0 1.4vw}
+.jec-chrono span{font-size:4.5vw;font-weight:800;min-width:7vw;text-align:center;color:#ffd166;font-variant-numeric:tabular-nums}
+.jec-chrono div{flex:1;height:1.4vw;background:#1d2a3a;border-radius:99px;overflow:hidden}
+.jec-chrono i{display:block;height:100%;background:#ffd166;border-radius:99px;transition:width .25s linear}
+.jec-tuiles{display:grid;grid-template-columns:1fr 1fr;gap:1vw;margin-top:auto}
+.jec-t{display:flex;align-items:center;gap:1.2vw;background:var(--c);color:#fff;border-radius:1vw;padding:1.1vw 1.4vw;min-height:5.5vw;font-size:2vw;font-weight:650;transition:opacity .3s}
+.jec-t .f{font-size:3vw;line-height:1;flex:none;width:3.4vw;text-align:center}
+.jec-t .ok{margin-left:auto;font-size:2.6vw}
+.jec-t.terne{opacity:.28}
+.jec-t.bon{outline:.35vw solid #fff}
+.jec-histo{display:flex;justify-content:center;align-items:flex-end;gap:2.5vw;height:22vh;margin:0 0 1.2vw}
+.jec-histo div{position:relative;width:9vw;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+.jec-histo i{display:block;width:100%;background:var(--c);border-radius:.6vw .6vw 0 0;min-height:.4vw;transition:height .6s}
+.jec-histo .v{font-size:2vw;font-weight:800;color:#fff;margin-bottom:.3vw}
+.jec-histo .f{font-size:2vw;color:#fff;margin-top:.4vw;font-weight:800}
+.jec-histo div.terne{opacity:.35}
+.jec-cl{flex-direction:column;align-items:stretch}
+.jec-lignes{display:flex;flex-direction:column;gap:.9vw;width:min(70vw,100%);margin:0 auto}
+.jec-li{display:grid;grid-template-columns:4vw 1fr 9vw 11vw;align-items:center;gap:1vw;background:#1d2a3a;border-radius:1vw;padding:1vw 1.6vw;font-size:2.4vw;border-left:.7vw solid var(--c,#2f7fc1);animation:ec-ap .4s}
+.jec-li b{color:#9fc3ff}
+.jec-li .nm{font-weight:700;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jec-li .nm small{font-size:1.4vw;color:#ffd166;font-weight:600;margin-left:.6vw}
+.jec-li .g{color:#7fe0a8;font-size:1.8vw;text-align:right}
+.jec-li .pt{text-align:right;font-weight:800;font-variant-numeric:tabular-nums}
+.jec-lignes.petit{margin-top:2vw}.jec-lignes.petit .jec-li{font-size:1.7vw;padding:.6vw 1.4vw}
+.jec-podium{flex-direction:column;align-items:center;justify-content:flex-end}
+.jec-marches{display:flex;align-items:flex-end;justify-content:center;gap:1.5vw;width:100%;flex:1}
+.jec-m{width:22vw;display:flex;flex-direction:column;align-items:center;text-align:center;animation:ec-ap .8s}
+.jec-m .nm{font-size:2.6vw;font-weight:800;color:#fff}
+.jec-m .pt{font-size:2vw;font-weight:700;color:#ffd166}
+.jec-m small{font-size:1.2vw;color:#c9d6e5;margin-bottom:.6vw}
+.jec-m .socle{width:100%;background:var(--c,#2f7fc1);border-radius:1vw 1vw 0 0;display:flex;align-items:flex-start;justify-content:center;padding-top:1vw;font-size:4vw}
+.jec-m.m1 .socle{height:34vh}.jec-m.m2 .socle{height:24vh;opacity:.85}.jec-m.m3 .socle{height:16vh;opacity:.75}
+.jec-m.vide{visibility:hidden}
+.jec-suite{display:flex;flex-wrap:wrap;gap:1vw;justify-content:center;margin-top:1.2vw}
+.jec-suite span{background:#1d2a3a;border-radius:.8vw;padding:.5vw 1.2vw;font-size:1.6vw}
+@media (prefers-reduced-motion: reduce){.jec-noms span,.jec-li,.jec-m{animation:none}}
 </style>
 </head>
 <body>
@@ -179,7 +238,7 @@ body.ecran header,body.ecran nav.bas{display:none}
 <script src="../commun/donnees.js?v=65.28"></script>
 <script src="../commun/qrcode.js?v=65.14"></script>
 <script type="module">
-import("./direct.js?v=65.28").catch(function (e) {
+import("./direct.js?v=65.37").catch(function (e) {
   console.error(e);
   document.querySelector("main").innerHTML = '<div class="panne"><b>Page indisponible</b><p>Le service de connexion '
     + '(Firebase, chargé depuis www.gstatic.com) ne répond pas : vérifier le réseau, puis recharger la page.</p></div>';

@@ -13,7 +13,8 @@
        expl   l'explication, en HTML (facultative)
        num    {v, tol, u} pour "num" : valeur, tolérance relative (0,02 = 2 %), unité affichée
        jnsp   rang de la proposition « je ne sais pas » s'il y en a une (comptée fausse, jamais « bonne »)
-   Une réponse d'élève : {c: [rangs cochés]} | {n: nombre} | {x: "texte"} | {j: 1} (« je ne sais pas »), + t (ms).
+   Une réponse d'élève : {c: [rangs cochés]} | {n: nombre} | {x: "texte"} | {j: 1} (« je ne sais pas »), + t (ms),
+   + d (v65.37, jeu chrono : temps de réponse en ms). Jeu chrono, avec équipes choisies : r.eq = n° de l'équipe.
 
    Lecture des fichiers :
      lireSocrative(octets)  le modèle d'import de Socrative (.xlsx) : colonne A le type (Multiple choice,
@@ -136,6 +137,12 @@ export function texteReponse(q, r) {
 }
 /* une réponse d'élève propre (de la base) */
 export function reponsePropre(q, r) {
+  const x = reponsePropre0(q, r);
+  /* v65.37 : jeu chrono : d = temps de réponse (ms), mesuré sur le téléphone depuis l'ouverture de la question */
+  if (x && typeof r.d === "number" && isFinite(r.d) && r.d >= 0) x.d = Math.min(Math.round(r.d), 3600000);
+  return x;
+}
+function reponsePropre0(q, r) {
   if (!r || typeof r !== "object") return null;
   const t = typeof r.t === "number" ? r.t : 0;
   if (r.j) return { j: 1, t };
@@ -306,7 +313,9 @@ export async function lireSocrative(octets) {
 }
 
 /* ------------------------------------------------------------------ séance */
-export const MODES = { pilote: "En classe, piloté par le professeur", rythme: "À son rythme", rapide: "Question rapide" };
+export const MODES = { pilote: "En classe, piloté par le professeur", rythme: "À son rythme", rapide: "Question rapide", jeu: "Jeu chrono" };
+/* v65.37 : phases d'une question. Jeu chrono : attente (salle d'attente) → question → correction → classement → … → podium */
+export const PHASES = ["question", "resultats", "correction", "attente", "classement", "podium"];
 /* la séance telle que la base la garde (et telle qu'un élève la lit) : jamais prise telle quelle */
 export function seancePropre(d) {
   if (!d || typeof d !== "object") return null;
@@ -314,13 +323,15 @@ export function seancePropre(d) {
     classe: String(d.classe || ""), etat: d.etat === "ouverte" ? "ouverte" : "fermee", sid: String(d.sid || ""),
     mode: MODES[d.mode] ? d.mode : "pilote", titre: String(d.titre || "Questions en direct").slice(0, 200),
     formatif: d.formatif === true, fil: String(d.fil || "").replace(/[^a-z0-9-]/g, ""),
-    cour: Number.isInteger(d.cour) ? d.cour : 0, phase: ["question", "resultats", "correction"].includes(d.phase) ? d.phase : "question",
+    cour: Number.isInteger(d.cour) ? d.cour : 0, phase: PHASES.includes(d.phase) ? d.phase : "question",
     corrige: d.corrige === true, fin: typeof d.fin === "number" ? d.fin : 0, maj: typeof d.maj === "number" ? d.maj : 0,
     melange: d.melange !== false, nb: Number.isInteger(d.nb) ? d.nb : 0,
     groupe: String(d.groupe || "").slice(0, 20), pour: Array.isArray(d.pour) ? d.pour.map(String).slice(0, 300) : null   // v65.27 : un seul groupe de TP
   };
   s.questions = (Array.isArray(d.questions) ? d.questions : []).map(normaliser).map(q => q || { t: "libre", q: "(question illisible)" });
   s.course = s.mode === "rythme" ? coursePropre(d.course) : null;
+  s.jeu = s.mode === "jeu" ? jeuPropre(d.jeu) : null;
+  if (s.mode !== "jeu" && !["question", "resultats", "correction"].includes(s.phase)) s.phase = "question";
   return s;
 }
 
@@ -342,6 +353,81 @@ export function equipeDe(course, uid) {
   let x = 2166136261; for (const ch of String(uid)) { x ^= ch.charCodeAt(0); x = Math.imul(x, 16777619) >>> 0; }
   return x % course.n;
 }
+
+/* ------------------------------------------------------------------ jeu chrono (v65.37)
+   La classe joue ensemble : au vidéoprojecteur la question, le chrono et les propositions en couleur ; sur le
+   téléphone, seulement les boutons de couleur. Points : une bonne réponse vaut de 1000 (tout de suite) à 500
+   (à la dernière seconde), plus un bonus de série (+100 par bonne réponse d'affilée après la première, 500 au plus).
+   Une réponse fausse, « je ne sais pas », trop tardive ou absente vaut 0 et casse la série. Une question non notée
+   (réponse courte, bonne réponse inconnue) ne compte pas et ne casse pas la série.
+   Le temps de réponse (d, en ms) est mesuré par le téléphone depuis qu'il a reçu la question : les horloges des
+   appareils n'ont pas besoin d'être à l'heure. Tout se recalcule à partir des réponses : la page du professeur,
+   l'écran et le téléphone trouvent les mêmes points. */
+export const FORMES = [
+  { f: "●", c: "#1f6fd1", nom: "rond bleu" }, { f: "▲", c: "#d9480f", nom: "triangle orange" },
+  { f: "■", c: "#7048c4", nom: "carré violet" }, { f: "◆", c: "#16865a", nom: "losange vert" },
+  { f: "★", c: "#c2255c", nom: "étoile rose" }, { f: "✚", c: "#0b7285", nom: "croix turquoise" },
+  { f: "⬟", c: "#8f5b00", nom: "pentagone brun" }, { f: "⬢", c: "#495057", nom: "hexagone gris" }
+];
+export const DUREES = [10, 15, 20, 30, 45, 60, 90, 120];
+export function jeuPropre(d) {
+  d = d && typeof d === "object" ? d : {};
+  const duree = Number.isInteger(d.duree) && d.duree >= 5 && d.duree <= 300 ? d.duree : 20;
+  const n = Number.isInteger(d.n) && d.n >= 2 && d.n <= EQUIPES.length ? d.n : 0;
+  const j = { duree, n, choix: d.choix === "eleves" ? "eleves" : "hasard", eq: {}, totaux: [], equipes: [] };
+  if (n && d.eq && typeof d.eq === "object") for (const [k, v] of Object.entries(d.eq)) if (Number.isInteger(v) && v >= 0 && v < n) j.eq[k] = v;
+  if (Array.isArray(d.totaux)) j.totaux = d.totaux.filter(x => Number.isInteger(x) && x >= 0).slice(0, 400);
+  if (n && Array.isArray(d.equipes)) j.equipes = d.equipes.filter(x => x && Number.isInteger(x.k) && x.k >= 0 && x.k < n)
+    .map(x => ({ k: x.k, total: Number.isInteger(x.total) && x.total >= 0 ? x.total : 0, membres: Number.isInteger(x.membres) ? x.membres : 0 })).slice(0, n);
+  return j;
+}
+/* points d'une réponse (sans le bonus de série) */
+export function pointsReponse(q, r, dureeS) {
+  if (juste(q, r) !== true) return 0;
+  const D = (dureeS || 20) * 1000, d = r && typeof r.d === "number" ? r.d : D;
+  if (d > D + 1500) return 0;                                    // arrivée après la fin du chrono
+  return Math.round(1000 - 500 * Math.min(1, Math.max(0, d / D)));
+}
+/* le score d'un joueur après les nb premières questions : r = ses réponses {rang: réponse} */
+export function bilanJeu(questions, r, nb, dureeS) {
+  let total = 0, serie = 0, justes = 0, notees = 0;
+  const parQ = [];
+  for (let i = 0; i < Math.min(nb, questions.length); i++) {
+    const q = questions[i];
+    if (!connue(q)) { parQ.push({ pts: 0, bonus: 0, juste: null }); continue; }
+    notees++;
+    const x = reponsePropre(q, r && r[String(i)]), pts = x ? pointsReponse(q, x, dureeS) : 0;
+    let bonus = 0;
+    if (pts > 0) { serie++; justes++; bonus = Math.min(500, 100 * (serie - 1)); } else serie = 0;
+    total += pts + bonus;
+    parQ.push({ pts, bonus, juste: pts > 0, rep: !!x, d: x && typeof x.d === "number" ? x.d : null });
+  }
+  return { total, serie, justes, notees, parQ, gain: parQ.length ? parQ[parQ.length - 1].pts + parQ[parQ.length - 1].bonus : 0 };
+}
+/* l'équipe d'un joueur : choisie par lui (r.eq) si le professeur l'a permis, sinon celle du lancement, sinon tirée de son uid */
+export function equipeJeu(jeu, uid, r) {
+  if (!jeu || !jeu.n) return -1;
+  if (jeu.choix === "eleves" && r && Number.isInteger(r.eq) && r.eq >= 0 && r.eq < jeu.n) return r.eq;
+  return equipeDe({ n: jeu.n, eq: jeu.eq || {} }, uid);
+}
+/* le classement : joueurs = [{uid, r}] (ceux qui ont rejoint la partie). Équipes : moyenne des points de leurs joueurs. */
+export function classementJeu(questions, joueurs, nb, jeu) {
+  const l = joueurs.map(j => Object.assign({ uid: j.uid }, bilanJeu(questions, j.r || {}, nb, jeu.duree), { eq: equipeJeu(jeu, j.uid, j.r) }))
+    .sort((a, b) => b.total - a.total || b.justes - a.justes || String(a.uid).localeCompare(String(b.uid)));
+  l.forEach((x, k) => { x.rang = k && x.total === l[k - 1].total ? l[k - 1].rang : k + 1; });
+  let equipes = [];
+  if (jeu.n) {
+    equipes = EQUIPES.slice(0, jeu.n).map((e, k) => ({ k, nom: "Équipe " + e.nom, c: e.c, membres: 0, somme: 0, gain: 0 }));
+    for (const x of l) if (x.eq >= 0) { const e = equipes[x.eq]; e.membres++; e.somme += x.total; e.gain += x.gain; }
+    equipes.forEach(e => { e.total = e.membres ? Math.round(e.somme / e.membres) : 0; e.gain = e.membres ? Math.round(e.gain / e.membres) : 0; });
+    equipes.sort((a, b) => b.total - a.total || a.k - b.k);
+    equipes.forEach((e, k) => { e.rang = k && e.total === equipes[k - 1].total ? equipes[k - 1].rang : k + 1; });
+  }
+  return { joueurs: l, equipes };
+}
+/* le rang d'un total parmi les totaux publiés (sans nom) */
+export function rangParmi(totaux, total) { return 1 + (totaux || []).filter(t => t > total).length; }
+export const pointsFr = n => String(Math.round(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
 /* ------------------------------------------------------------------ mot mystère (mêmes règles que jeux/mot-mystere.js) */
 function sansAccents(s) { return String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/œ/g, "oe").replace(/æ/g, "ae"); }

@@ -75,3 +75,46 @@ test("v65.26 : image d'une question (data:image seulement, gardée hors de la r�
   assert.equal(Q.normaliser({ t: "qcu", q: "x", choix: ["a", "b"], img: 'data:image/png;base64,AA" onerror="x' }).img, undefined);
   assert.match(Q.imageHtml(q), /^<img class="q-img" src="data:image\/jpeg;base64,A+" alt=/);
 });
+
+test("v65.37 : jeu chrono, points selon la rapidité", () => {
+  const [u, v] = Q.lireTexte("1. a\n*a) x\nb) y\ne) je ne sais pas\n2. b\na) Vrai\n*b) Faux").questions;
+  assert.equal(Q.pointsReponse(u, { c: [0], d: 0 }, 20), 1000);
+  assert.equal(Q.pointsReponse(u, { c: [0], d: 10000 }, 20), 750);
+  assert.equal(Q.pointsReponse(u, { c: [0], d: 20000 }, 20), 500);
+  assert.equal(Q.pointsReponse(u, { c: [0], d: 21000 }, 20), 500, "petite marge après le chrono");
+  assert.equal(Q.pointsReponse(u, { c: [0], d: 22000 }, 20), 0, "trop tard");
+  assert.equal(Q.pointsReponse(u, { c: [1], d: 0 }, 20), 0);
+  assert.equal(Q.pointsReponse(u, { j: 1, d: 0 }, 20), 0);
+  assert.equal(Q.pointsReponse(v, { c: [1], d: 5000 }, 10), 750);
+  assert.deepEqual(Q.reponsePropre(u, { c: [0], t: 3, d: 1234.6 }), { c: [0], t: 3, d: 1235 });
+  assert.equal(Q.reponsePropre(u, { c: [0], d: -5 }).d, undefined);
+});
+test("v65.37 : jeu chrono, série, question non notée, classement et équipes", () => {
+  const qs = Q.lireTexte("1. a\n*a) x\nb) y\n2. b\n*a) x\nb) y\n3. libre\n4. c\n*a) x\nb) y").questions;
+  const r = { 0: { c: [0], d: 0 }, 1: { c: [0], d: 0 }, 2: { x: "bla", d: 0 }, 3: { c: [0], d: 0 } };
+  const b = Q.bilanJeu(qs, r, 4, 20);
+  assert.equal(b.total, 1000 + 1100 + 1200, "la question libre ne casse pas la série");
+  assert.deepEqual([b.serie, b.justes, b.notees, b.gain], [3, 3, 3, 1200]);
+  assert.equal(Q.bilanJeu(qs, { 0: { c: [0], d: 0 }, 1: { c: [1] }, 3: { c: [0], d: 0 } }, 4, 20).total, 2000, "série cassée");
+  assert.equal(Q.bilanJeu(qs, {}, 4, 20).total, 0);
+  const longue = Q.lireTexte(Array.from({ length: 10 }, (_, i) => (i + 1) + ". q\n*a) x\nb) y").join("\n")).questions;
+  const tout = Object.fromEntries(longue.map((_, i) => [i, { c: [0], d: 0 }]));
+  assert.equal(Q.bilanJeu(longue, tout, 10, 20).total, 10000 + 100 + 200 + 300 + 400 + 500 * 5, "bonus de série plafonné à 500");
+  const jeu = Q.jeuPropre({ duree: 20, n: 2, choix: "eleves" });
+  const c = Q.classementJeu(qs.slice(0, 1), [
+    { uid: "u1", r: { 0: { c: [0], d: 0 }, eq: 0 } }, { uid: "u2", r: { 0: { c: [0], d: 10000 }, eq: 1 } },
+    { uid: "u3", r: { eq: 1 } }, { uid: "u4", r: { 0: { c: [0], d: 0 }, eq: 0 } }], 1, jeu);
+  assert.deepEqual(c.joueurs.map(x => [x.uid, x.total, x.rang]), [["u1", 1000, 1], ["u4", 1000, 1], ["u2", 750, 3], ["u3", 0, 4]]);
+  assert.deepEqual(c.equipes.map(e => [e.k, e.total, e.membres, e.rang]), [[0, 1000, 2, 1], [1, 375, 2, 2]]);
+  assert.equal(Q.rangParmi([3000, 2000, 2000, 500], 2000), 2);
+  assert.equal(Q.pointsFr(12345), "12 345");
+});
+test("v65.37 : séance de jeu venue de la base, nettoyée", () => {
+  const s = Q.seancePropre({ mode: "jeu", etat: "ouverte", phase: "podium", jeu: { duree: 9999, n: 7, choix: "x", eq: { a: 1 }, totaux: [5, -1, 2.5, "x", 3] } });
+  assert.equal(s.phase, "podium");
+  assert.deepEqual(s.jeu, { duree: 20, n: 0, choix: "hasard", eq: {}, totaux: [5, 3], equipes: [] });
+  assert.equal(Q.seancePropre({ mode: "pilote", phase: "classement" }).phase, "question");
+  assert.equal(Q.seancePropre({ mode: "pilote" }).jeu, null);
+  const j = Q.jeuPropre({ n: 3, eq: { a: 2, b: 5 }, equipes: [{ k: 1, total: 800, membres: 4 }, { k: 9 }] });
+  assert.deepEqual(j.eq, { a: 2 }); assert.deepEqual(j.equipes, [{ k: 1, total: 800, membres: 4 }]);
+});

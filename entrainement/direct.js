@@ -13,7 +13,7 @@
                                         réponses tant qu'elles ne sont pas montrées (formatif : avec)
      direct/{classe}/reponses/{uid}     les réponses de l'élève (écrites par lui seul, séance ouverte)
    ===================================================================== */
-import * as Q from "./direct-commun.js?v=65.27";
+import * as Q from "./direct-commun.js?v=65.37";
 
 const SDK = "https://www.gstatic.com/firebasejs/10.12.2/";
 const $ = id => document.getElementById(id);
@@ -31,7 +31,7 @@ function heure(ms) { const d = new Date(ms); return String(d.getHours()).padStar
 function cleLocale() { return "neruda.direct." + (S.et && S.et.uid || "local"); }
 function lireLocal() { try { const t = localStorage.getItem(cleLocale()); return t ? JSON.parse(t) : null; } catch (e) { return null; } }
 function ecrireLocal() { try { localStorage.setItem(cleLocale(), JSON.stringify(S.moi)); } catch (e) { } }
-function vierge(sid) { return { sid: sid || "", r: {}, fini: false, maj: 0 }; }
+function vierge(sid) { return { sid: sid || "", r: {}, fini: false, maj: 0, vu: {} }; }
 function panne(txt) { app.innerHTML = '<section class="d-carte"><p>' + typo(esc(txt)) + "</p></section>"; }
 function point(ok) { const p = $("pt"); p.hidden = false; p.className = "d-pt" + (ok ? "" : " hors"); p.title = ok ? "Connecté" : "Envoi en attente"; }
 
@@ -62,7 +62,7 @@ async function demarrer() {
     const d = await S.F.getDoc(S.F.doc(S.db, "direct", et.classe, "reponses", et.uid));
     if (d.exists()) {
       const b = d.data() || {};
-      if (!S.moi || S.moi.sid !== b.sid || (b.maj || 0) > (S.moi.maj || 0)) S.moi = { sid: String(b.sid || ""), r: b.r || {}, fini: b.fini === true, maj: b.maj || 0 };
+      if (!S.moi || S.moi.sid !== b.sid || (b.maj || 0) > (S.moi.maj || 0)) S.moi = { sid: String(b.sid || ""), r: b.r || {}, fini: b.fini === true, maj: b.maj || 0, vu: S.moi && S.moi.sid === b.sid && S.moi.vu || {} };
     }
   } catch (e) { }
   ecouter();
@@ -81,6 +81,13 @@ function ecouter() {
       /* le professeur laisse la classe avancer seule : on reprend à la première question sans réponse */
       const o = ordreQuestions(), k = o.findIndex(i => !reponse(i));
       S.vue = k < 0 ? 0 : k; S.brouillon = {}; S.confirmerFin = false;
+    }
+    if (S.seance && S.seance.mode === "jeu" && S.seance.etat === "ouverte" && S.moi && S.moi.sid === S.seance.sid && (!S.seance.pour || S.seance.pour.includes(S.et.uid))) {
+      /* v65.37 : jeu chrono : le chrono de ce téléphone part quand il reçoit la question ; rejoindre la partie
+         = écrire sa fiche de réponses (vide) : le prénom apparaît dans la salle d'attente */
+      S.moi.vu = S.moi.vu || {};
+      if (S.seance.phase === "question" && !S.moi.vu[S.seance.cour]) { S.moi.vu[S.seance.cour] = Date.now(); ecrireLocal(); }
+      if (!S.moi.maj) envoyer();
     }
     point(true);
     rendreSiCalme();
@@ -125,19 +132,26 @@ async function envoyer() {
 }
 function repondre(i, r) {
   if (!ouverte(i)) return;
-  S.moi.r[String(i)] = Object.assign({}, r, { t: Date.now() });
+  S.moi.r[String(i)] = Object.assign({}, r, { t: Date.now() }, enJeu() && S.moi.vu && S.moi.vu[i] ? { d: Date.now() - S.moi.vu[i] } : {});
   S.erreur = "";
   envoyer(); rendre();
 }
 
 /* ------------------------------------------------------------------ règles d'affichage */
-const pilote = () => S.seance && (S.seance.mode === "pilote" || S.seance.mode === "rapide");
+const pilote = () => S.seance && (S.seance.mode === "pilote" || S.seance.mode === "rapide" || S.seance.mode === "jeu");
+const enJeu = () => S.seance && S.seance.mode === "jeu";
 const reponse = i => S.moi && S.moi.r ? S.moi.r[String(i)] || null : null;
 const echue = () => S.seance && S.seance.fin && Date.now() > S.seance.fin;
+/* jeu chrono : le temps qui reste pour la question i (ms), compté depuis que ce téléphone l'a reçue */
+function resteJeu(i) {
+  const t0 = S.moi && S.moi.vu && S.moi.vu[i];
+  return t0 ? Math.max(0, S.seance.jeu.duree * 1000 - (Date.now() - t0)) : 0;
+}
 /* l'élève peut-il encore (re)répondre à la question i ? */
 function ouverte(i) {
   const s = S.seance;
   if (!s || s.etat !== "ouverte" || echue()) return false;
+  if (enJeu()) return i === s.cour && s.phase === "question" && !reponse(i) && resteJeu(i) > 0;     // une seule réponse, avant la fin du chrono
   if (pilote()) return i === s.cour && s.phase === "question";
   if (S.moi.fini) return false;
   if (s.formatif && reponse(i) && Q.connue(s.questions[i])) return false;       // formatif : la correction est déjà là
@@ -147,7 +161,7 @@ function ouverte(i) {
 function corrigee(i) {
   const s = S.seance, q = s.questions[i];
   if (!Q.connue(q)) return false;
-  if (pilote()) return i === s.cour ? s.phase === "correction" : true;
+  if (pilote()) return i === s.cour ? ["correction", "classement", "podium"].includes(s.phase) : true;
   return (s.formatif && !!reponse(i)) || (s.corrige && S.moi.fini) || (s.corrige && s.etat !== "ouverte");
 }
 function ordreQuestions() {
@@ -161,7 +175,8 @@ function rendre() {
   if (!S.chargee) { app.innerHTML = '<p class="d-attente">Connexion à la séance…</p>'; return; }
   let h = "";
   if (S.erreur) h += '<p class="d-etat att">' + esc(S.erreur) + "</p>";
-  if (!s || (s.etat !== "ouverte" && !(s.mode === "rythme" && s.corrige && S.moi && S.moi.sid === s.sid && Object.keys(S.moi.r).length))) {
+  const finJeu = s && s.mode === "jeu" && s.etat !== "ouverte" && s.phase === "podium" && S.moi && S.moi.sid === s.sid && S.moi.maj;
+  if (!s || (s.etat !== "ouverte" && !finJeu && !(s.mode === "rythme" && s.corrige && S.moi && S.moi.sid === s.sid && Object.keys(S.moi.r).length))) {
     $("titre").textContent = "Questions en direct";
     app.innerHTML = h + '<section class="d-carte"><div class="d-attend"><span class="tourne"></span><span>Pas de questionnaire en cours.</span></div>'
       + "<p>Garde cette page ouverte : elle s'ouvre toute seule quand ton professeur lance un questionnaire.</p></section>";
@@ -175,7 +190,7 @@ function rendre() {
   }
   $("titre").textContent = s.titre;
   document.title = s.titre + " — questions en direct";
-  h += pilote() ? rendrePilote() : rendreRythme();
+  h += enJeu() ? rendreJeu() : pilote() ? rendrePilote() : rendreRythme();
   app.innerHTML = h;
   brancher();
   if (window.NerudaDonnees && s.fil) window.NerudaDonnees.surveillerImages(app, s.fil);
@@ -195,6 +210,76 @@ function rendrePilote() {
   return h;
 }
 
+/* ------------------------------------------------------------------ jeu chrono (v65.37)
+   La question et les propositions sont au vidéoprojecteur ; ici, les boutons de couleur (mêmes formes, mêmes
+   couleurs). Une seule réponse, avant la fin du chrono. Après chaque question : juste ou faux, les points gagnés,
+   le total et le rang (calculé ici avec les totaux de la classe, publiés sans nom). */
+function nbFaitesJeu(s) { return ["correction", "classement", "podium"].includes(s.phase) ? s.cour + 1 : s.cour; }
+function monBilanJeu() { const s = S.seance; return Q.bilanJeu(s.questions, S.moi.r, nbFaitesJeu(s), s.jeu.duree); }
+const forme = (q, k) => k === q.jnsp ? { f: "?", c: "#6b7785", nom: "je ne sais pas" } : Q.FORMES[k] || Q.FORMES[0];
+function rangHtml(b) {
+  const s = S.seance, j = s.jeu, n = j.totaux.length;
+  let h = "";
+  if (n) {
+    const r = Q.rangParmi(j.totaux, b.total);
+    h += '<p class="j-rang">' + (r <= 3 ? ["🥇", "🥈", "🥉"][r - 1] + " " : "") + "<b>" + r + (r === 1 ? "<sup>er</sup>" : "<sup>e</sup>") + "</b> sur " + n + "</p>";
+  }
+  h += '<p class="j-total">' + Q.pointsFr(b.total) + " points" + (b.serie >= 2 ? ' · <span class="j-serie">🔥 ' + b.serie + " d'affilée</span>" : "") + "</p>";
+  const k = Q.equipeJeu(j, S.et.uid, S.moi.r);
+  if (k >= 0) {
+    const e = Q.EQUIPES[k], re = j.equipes.findIndex(x => x.k === k);
+    h += '<p class="d-equipe" style="--c:' + e.c + '">Équipe <b>' + esc(e.nom) + "</b>" + (re >= 0 ? " : " + (re + 1) + (re ? "<sup>e</sup>" : "<sup>re</sup>") + " sur " + j.n + " · " + Q.pointsFr(j.equipes[re].total) + " points" : "") + "</p>";
+  }
+  return h;
+}
+function rendreJeu() {
+  const s = S.seance, j = s.jeu, i = s.cour, q = s.questions[i], k = Q.equipeJeu(j, S.et.uid, S.moi.r);
+  const num = '<p class="d-num"><span>' + (s.phase === "attente" ? "Salle d'attente" : "Question " + (i + 1) + (s.nb ? " / " + s.nb : "")) + "</span><span>🏆 Jeu chrono</span></p>";
+  if (s.phase === "attente") {
+    let h = '<section class="d-carte j-attente">' + num + '<p class="j-grand">Tu es dans la partie ✓</p><p>Regarde l\'écran : la partie commence bientôt. Les réponses se donnent ici, avec les boutons de couleur. '
+      + "Plus tu réponds vite (et juste), plus tu gagnes de points.</p>";
+    if (j.n && j.choix === "eleves") h += "<p><b>Choisis ton équipe</b> (la même que ton îlot ou ton binôme) :</p>" + '<div class="j-eqs">' + Q.EQUIPES.slice(0, j.n).map((e, x) =>
+      '<button type="button" class="j-eq' + (x === k && Number.isInteger(S.moi.r.eq) ? " pris" : "") + '" style="--c:' + e.c + '" data-equipe="' + x + '">' + esc(e.nom) + "</button>").join("") + "</div>";
+    else if (k >= 0) h += '<p class="d-equipe" style="--c:' + Q.EQUIPES[k].c + '">Tu joues dans l\'<b>équipe ' + esc(Q.EQUIPES[k].nom) + "</b>.</p>";
+    return h + "</section>";
+  }
+  if (!q) return '<section class="d-carte">' + num + '<div class="d-attend"><span class="tourne"></span><span>La question arrive…</span></div></section>';
+  if (s.phase === "question") {
+    const r = reponse(i), reste = resteJeu(i);
+    let h = '<section class="d-carte">' + num + '<div class="j-chrono"><span id="j-chrono">' + Math.ceil(reste / 1000) + '</span><div><i id="j-chrono-b" style="width:' + (reste / (j.duree * 10)).toFixed(1) + '%"></i></div></div>';
+    if (r) {
+      const f = r.c && r.c.length === 1 ? forme(q, r.c[0]) : null;
+      h += '<div class="j-envoye">' + (f ? '<span class="j-f" style="--c:' + f.c + '">' + f.f + "</span>" : "") + "<p>Réponse envoyée" + (S.attente ? "…" : " ✓") + "</p><p class=\"j-petit\">Attends la fin du chrono.</p></div>";
+    } else if (!reste) h += '<div class="j-envoye"><p>⏱ Temps écoulé</p><p class="j-petit">Pas de réponse pour cette question.</p></div>';
+    else if (q.choix) {
+      const pris = S.brouillon[i] || [];
+      h += '<p class="j-petit" style="text-align:center;margin:0 0 8px">' + (q.t === "qcm" ? "Plusieurs bonnes réponses : touche-les toutes, puis valide." : "Regarde l'écran et touche ta réponse.") + "</p>";
+      h += '<div class="j-tuiles' + (q.choix.length > 4 ? " n6" : "") + '">' + q.choix.map((c, x) => { const f = forme(q, x);
+        /* vrai ou faux : le mot sous la forme (rien d'autre à lire au tableau) */
+        return '<button type="button" class="j-t' + (pris.includes(x) ? " pris" : "") + '" style="--c:' + f.c + '" data-choix="' + x + '" aria-label="' + esc(f.nom) + (q.t === "vf" ? " : " + esc(Q.sansBalises(c)) : "") + '"><span>' + f.f + "</span>"
+          + (q.t === "vf" ? "<b>" + esc(Q.sansBalises(c)) + "</b>" : "") + "</button>"; }).join("") + "</div>";
+      if (q.t === "qcm") h += '<button type="button" class="principal d-env" id="valider" data-i="' + i + '"' + (pris.length ? "" : " disabled") + ">Valider ma réponse</button>";
+    } else h += carteQuestion(i, q);
+    return h + "</section>";
+  }
+  /* correction, classement, podium */
+  const b = monBilanJeu(), pq = b.parQ[i] || { pts: 0, bonus: 0, juste: null }, r = reponse(i);
+  let h = '<section class="d-carte">' + num;
+  if (s.phase === "podium" || s.etat !== "ouverte") {
+    h += '<p class="j-grand">Partie terminée 🏁</p>' + rangHtml(b) + '<p class="j-petit">' + b.justes + " bonne" + (b.justes > 1 ? "s" : "") + " réponse" + (b.justes > 1 ? "s" : "") + " sur " + b.notees + ".</p>";
+    return h + "</section>";
+  }
+  if (s.phase === "correction") {
+    if (pq.juste === null) h += '<p class="j-res">Question non notée</p>';
+    else if (pq.juste) h += '<p class="j-res ok">Juste ✓</p><p class="j-gain">+' + Q.pointsFr(pq.pts + pq.bonus) + (pq.bonus ? ' <small>dont ' + pq.bonus + " de série 🔥</small>" : "") + "</p>";
+    else h += '<p class="j-res ko">' + (!r ? "Pas de réponse" : Q.juste(q, Q.reponsePropre(q, r)) ? "Trop tard ⏱" : "Faux ✗") + "</p>";
+    if (q.choix && q.b) h += '<p class="j-bonne">Bonne réponse : ' + q.b.map(x => { const f = forme(q, x); return '<span class="j-f" style="--c:' + f.c + '">' + f.f + "</span> " + typo(q.choix[x]); }).join(" · ") + "</p>";
+    else if (q.t === "num" && Q.connue(q)) h += '<p class="j-bonne">Attendu : ' + esc(String(q.num.v).replace(".", ",")) + " " + esc(q.num.u || "") + "</p>";
+    else if (q.t === "mot" && q.mot) h += '<p class="j-bonne">Le mot : <b>' + esc(q.mot) + "</b></p>";
+    if (q.expl) h += '<div class="d-expl">' + typo(q.expl) + "</div>";
+  } else h += '<p class="j-grand">Classement</p>';
+  return h + rangHtml(b) + "</section>";
+}
 function rendreRythme() {
   const s = S.seance, ordre = ordreQuestions(), n = ordre.length;
   let h = "";
@@ -332,6 +417,11 @@ function brancher() {
   if (c && c.tagName === "INPUT") c.onkeydown = e => { if (e.key === "Enter" && v) v.click(); };
   const ip = $("indice-plus");
   if (ip) ip.onclick = () => { const i = +ip.dataset.i, ch = $("champ"); if (ch && ch.value) S.brouillon["mot" + i] = ch.value; S.indices[i] = (S.indices[i] || 1) + 1; rendre(); };
+  /* jeu chrono : l'équipe choisie dans la salle d'attente (gardée dans la fiche de réponses, r.eq) */
+  app.querySelectorAll("[data-equipe]").forEach(b => b.onclick = () => {
+    if (!enJeu() || s.phase !== "attente" || s.etat !== "ouverte") return;
+    S.moi.r.eq = +b.dataset.equipe; envoyer(); rendre();
+  });
   const rd = $("rendre"); if (rd) rd.onclick = () => { S.confirmerFin = true; rendre(); };
   const rn = $("rendre-non"); if (rn) rn.onclick = () => { S.confirmerFin = false; rendre(); };
   const ro = $("rendre-ok"); if (ro) ro.onclick = () => { S.moi.fini = true; S.confirmerFin = false; envoyer(); rendre(); window.scrollTo(0, 0); };
@@ -339,5 +429,14 @@ function brancher() {
 
 /* l'heure limite passe sans que rien ne change dans la base : on redessine chaque minute */
 setInterval(() => { if (S.seance && S.seance.fin) rendreSiCalme(); }, 30000);
+/* jeu chrono : le compte à rebours (et les boutons qui se ferment à la fin du temps) */
+setInterval(() => {
+  const s = S.seance;
+  if (!s || s.mode !== "jeu" || s.etat !== "ouverte" || s.phase !== "question") return;
+  const reste = resteJeu(s.cour), el = $("j-chrono"), b = $("j-chrono-b");
+  if (el) el.textContent = Math.ceil(reste / 1000);
+  if (b) b.style.width = (reste / (s.jeu.duree * 10)).toFixed(1) + "%";
+  if (!reste && app.querySelector(".j-t, #champ") && !reponse(s.cour)) { const a = document.activeElement; if (a && app.contains(a)) a.blur(); rendre(); }
+}, 250);
 window.__DIRECT = { S, rendre };
 demarrer().catch(e => { console.error(e); panne("La page n'a pas pu démarrer. Recharge-la."); });

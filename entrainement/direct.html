@@ -77,6 +77,40 @@ body.direct{margin:0;background:var(--papier);color:var(--encre);font-family:var
 .d-plus{margin:0 0 12px;width:100%}
 .d-ardoise input{font-size:22px;font-weight:650;text-align:center;letter-spacing:.02em}
 .d-img{display:block;max-width:100%;max-height:45vh;margin:0 auto 12px;border-radius:10px;background:#fff}
+/* v65.37 : jeu chrono */
+.j-chrono{display:flex;align-items:center;gap:10px;margin:4px 0 14px}
+.j-chrono span{font-size:1.6rem;font-weight:800;min-width:2.2em;text-align:center;color:var(--signal);font-variant-numeric:tabular-nums}
+.j-chrono div{flex:1;height:10px;border-radius:5px;background:var(--signal-doux);overflow:hidden}
+.j-chrono i{display:block;height:100%;background:var(--signal);transition:width .25s linear}
+.j-tuiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.j-tuiles.n6{grid-template-columns:1fr 1fr 1fr}
+.j-t{position:relative;font:inherit;border:0;border-radius:16px;background:var(--c);color:#fff;min-height:28vh;max-height:200px;display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;cursor:pointer;
+  box-shadow:0 4px 0 color-mix(in srgb,var(--c) 60%,#000);transition:transform .08s}
+.j-t b{font-size:1.3rem}
+.j-t.pris::after{content:"✓";position:absolute;top:8px;right:10px;width:30px;height:30px;border-radius:50%;background:#fff;color:var(--c);font-weight:900;font-size:20px;line-height:30px;text-align:center}
+.j-tuiles.n6 .j-t{min-height:18vh}
+.j-t span{font-size:clamp(48px,14vw,84px);line-height:1}
+.j-t:active{transform:translateY(3px);box-shadow:0 1px 0 color-mix(in srgb,var(--c) 60%,#000)}
+.j-t.pris{outline:5px solid var(--encre);outline-offset:-5px}
+.j-envoye{text-align:center;padding:16px 0}
+.j-envoye p{margin:6px 0;font-size:1.25rem;font-weight:700}
+.j-f{display:inline-flex;align-items:center;justify-content:center;width:1.6em;height:1.6em;border-radius:8px;background:var(--c);color:#fff;font-weight:800;vertical-align:middle}
+.j-envoye .j-f{width:90px;height:90px;border-radius:18px;font-size:52px}
+.j-petit{color:var(--ardoise);font-size:.95rem;font-weight:500!important}
+.j-grand{font-size:1.5rem;font-weight:800;margin:6px 0 10px;text-align:center}
+.j-res{font-size:2rem;font-weight:800;text-align:center;margin:8px 0 4px}
+.j-res.ok{color:var(--vert)}.j-res.ko{color:var(--alerte)}
+.j-gain{text-align:center;font-size:1.4rem;font-weight:800;color:var(--vert);margin:0 0 10px}
+.j-gain small{display:block;font-size:.85rem;font-weight:600;color:var(--ardoise)}
+.j-bonne{margin:10px 0;font-size:1rem}
+.j-rang{text-align:center;font-size:1.3rem;margin:14px 0 2px}
+.j-rang b{font-size:2.4rem;color:var(--signal)}
+.j-total{text-align:center;font-size:1.1rem;font-weight:700;margin:0 0 10px}
+.j-serie{color:var(--orange)}
+.j-eqs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}
+.j-eq{font:inherit;font-weight:800;font-size:1.05rem;color:#fff;background:var(--c);border:0;border-radius:12px;padding:16px 10px;cursor:pointer;opacity:.75}
+.j-eq.pris{opacity:1;outline:4px solid var(--encre);outline-offset:-4px}
+.j-eq.pris::after{content:" ✓"}
 </style>
 </head>
 <body class="direct">
@@ -97,7 +131,7 @@ body.direct{margin:0;background:var(--papier);color:var(--encre);font-family:var
 <script type="module">
   import("./compte.js?v=65").catch(function (e) { console.warn("Compte indisponible :", e && e.message); });
 </script>
-<script type="module" src="direct.js?v=65.27"></script>
+<script type="module" src="direct.js?v=65.37"></script>
 <script>/* bouton-retour v1 */(function(a){if(!a)return;a.addEventListener('click',function(e){try{var r=document.referrer;if(r&&new URL(r).origin===location.origin&&!/\/animations\//.test(new URL(r).pathname)&&history.length>1){e.preventDefault();history.back();}}catch(x){}});})(document.querySelector('a.retour,#retourSite'));</script>
 </body>
 </html>

@@ -28,8 +28,9 @@ function bandeau(s) {
     document.body.insertBefore(b, document.body.firstChild);
   }
   b.innerHTML = "";
-  const t = document.createElement("span"); t.textContent = "Questionnaire en cours : " + (s.titre || "questions en direct");
-  const r = document.createElement("span"); r.textContent = "Répondre →";
+  const jeu = s.mode === "jeu";              // v65.37 : jeu chrono
+  const t = document.createElement("span"); t.textContent = (jeu ? "🏆 Jeu en cours : " : "Questionnaire en cours : ") + (s.titre || "questions en direct");
+  const r = document.createElement("span"); r.textContent = jeu ? "Jouer →" : "Répondre →";
   r.style.cssText = "background:#fff;color:var(--signal,#185FAE);border-radius:999px;padding:4px 12px";
   b.append(t, r);
 }

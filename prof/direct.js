@@ -26,7 +26,7 @@ import {
   garde, eleves, comptes, esc, reglage, idOpaque, idAleatoire, chiffrerDoc, dechiffrerDoc,
   toast, ouvrirFeuille, fermerFeuille, confirmer, copier, telecharger, csv, afficherSynchro, CLASSES_DE, FIL_DE
 } from "./socle.js?v=65.24";
-import * as Q from "../entrainement/direct-commun.js?v=65.27";
+import * as Q from "../entrainement/direct-commun.js?v=65.37";
 
 const $ = id => document.getElementById(id);
 const SITE = "https://physique-neruda.github.io/physique/";
@@ -124,6 +124,10 @@ const idEncours = classe => idOpaque("direct|encours|" + classe);
 /* ------------------------------------------------------------------ la séance vue par l'élève */
 function questionsPubliques(c, s) {
   if (c.mode === "rythme") return c.questions.map(q => (c.formatif || s.corrige) ? q : Q.sansReponse(q));
+  /* v65.37 : jeu chrono : rien dans la salle d'attente ; la question en cours sans sa réponse tant que le chrono tourne
+     (mot mystère : tous les indices d'un coup) */
+  if (c.mode === "jeu") return s.phase === "attente" ? [] : c.questions.slice(0, s.cour + 1).map((q, k) => k < s.cour || s.phase !== "question" ? q
+    : Q.sansReponse(q, q.t === "mot" ? (q.indices || []).length : undefined));
   return c.questions.slice(0, s.cour + 1).map((q, k) => k < s.cour || s.phase === "correction" ? (Q.connue(q) ? q : Q.sansReponse(q))
     : Q.sansReponse(q, q.t === "mot" ? (s.indice || 1) : undefined));     // mot mystère : seulement les indices déjà dévoilés
 }
@@ -132,6 +136,7 @@ async function publier(maj) {
   s.questions = questionsPubliques(c, s);
   s.nb = c.questions.length; s.maj = maintenant();
   P.seance = s;
+  debutQuestion();
   await setDoc(doc(db, "direct", c.classe), s);
 }
 
@@ -142,17 +147,20 @@ async function lancer(quiz, opts) {
   const c = { sorte: "encours", v: 1, classe, sid, titre: quiz.titre || "Questions en direct", mode: opts.mode, formatif: !!opts.formatif,
               melange: opts.melange !== false, fin: opts.fin || 0, fil: quiz.fil || FIL_DE[classe] || "", questions: quiz.questions, debut: maintenant() };
   if (opts.mode === "rythme" && opts.course >= 0) c.course = { n: opts.course };
+  if (opts.mode === "jeu") Object.assign(c, { formatif: true, melange: false, fin: 0, jeu: Q.jeuPropre({ duree: opts.duree, n: opts.equipes, choix: opts.choix }) });
   if (P.groupe) c.groupe = P.groupe;
   await nettoyer(classe, sid);
   P.complet = c;
   await ecrireProf(await idEncours(classe), c);
-  P.seance = { classe, etat: "ouverte", sid, mode: c.mode, titre: c.titre, formatif: c.formatif, fil: c.fil, cour: 0, phase: "question",
+  P.seance = { classe, etat: "ouverte", sid, mode: c.mode, titre: c.titre, formatif: c.formatif, fil: c.fil, cour: 0, phase: c.mode === "jeu" ? "attente" : "question",
                corrige: false, fin: c.fin, melange: c.mode === "rythme" && c.melange, indice: 1 };
   if (P.groupe) { P.seance.groupe = P.groupe; P.seance.pour = roster().map(e => e.uid); }
   if (c.course) P.seance.course = { n: c.course.n, eq: repartirEquipes(c.course.n, sid) };
+  if (c.jeu) P.seance.jeu = { duree: c.jeu.duree, n: c.jeu.n, choix: c.jeu.choix, eq: c.jeu.n && c.jeu.choix === "hasard" ? repartirEquipes(c.jeu.n, sid) : {}, totaux: [], equipes: [] };
   await publier();
   montrerVue("seance");
-  toast("Séance lancée pour " + libCible(classe, c.groupe) + ".");
+  toast(c.mode === "jeu" ? "Partie ouverte pour " + libCible(classe, c.groupe) + " : ouvrez l'écran du vidéoprojecteur, les élèves rejoignent la salle d'attente."
+    : "Séance lancée pour " + libCible(classe, c.groupe) + ".");
 }
 /* mode course : les élèves de la classe répartis au hasard, à tour de rôle, entre les équipes */
 function repartirEquipes(n, sid) {
@@ -177,8 +185,14 @@ async function nettoyer(classe, garderSid) {
 function archiveDe() {
   const c = P.complet;
   const reps = [...P.reponses.values()].filter(r => r.sid === c.sid).map(r => ({ uid: r.uid, identifiant: r.identifiant || "", prenom: r.prenom || "", r: r.r || {}, fini: r.fini === true, maj: r.maj || 0 }));
-  return { sorte: "archive", v: 1, classe: c.classe, groupe: c.groupe || "", sid: c.sid, titre: c.titre, mode: c.mode, formatif: c.formatif, debut: c.debut, fin: maintenant(),
-           questions: c.questions, reponses: reps };
+  const a = { sorte: "archive", v: 1, classe: c.classe, groupe: c.groupe || "", sid: c.sid, titre: c.titre, mode: c.mode, formatif: c.formatif, debut: c.debut, fin: maintenant(),
+              questions: c.questions, reponses: reps };
+  /* v65.37 : jeu chrono : réglages (durée, équipes) et nombre de questions jouées, pour refaire points et classement */
+  if (c.mode === "jeu" && P.seance && P.seance.sid === c.sid) {
+    const j = Q.jeuPropre(P.seance.jeu);
+    a.jeu = { duree: j.duree, n: j.n, choix: j.choix, eq: j.eq }; a.joue = nbFaites(P.seance);
+  }
+  return a;
 }
 async function fermer(sansMessage) {
   if (!P.complet || !P.seance) return;
@@ -189,7 +203,7 @@ async function fermer(sansMessage) {
     a.questions = a.questions.map(q => Object.assign({}, q, { q: Q.sansBalises(q.q).slice(0, 300), expl: "", img: undefined }));
     await ecrireProf(await idOpaque("direct|archive|" + a.sid), a);
   }
-  await publier({ etat: "fermee" });
+  await publier(P.complet.mode === "jeu" ? { etat: "fermee", phase: "podium", jeu: majJeu(nbFaites(P.seance)) } : { etat: "fermee" });
   try { await deleteDoc(doc(db, "direct-prof", await idEncours(P.complet.classe))); } catch (e) { }
   P.complet = null; P.profLu = false;
   if (!sansMessage) toast("Séance fermée. Résultats dans « Séances passées ».");
@@ -214,6 +228,7 @@ async function suivreClasse(classe) {
   P.abonnements.push(onSnapshot(doc(db, "direct", classe), { includeMetadataChanges: true }, snap => {
     afficherSynchro($("sync"), snap.metadata);
     P.seance = snap.exists() ? snap.data() : null; P.seanceLue = true;
+    debutQuestion();
     if (P.seance && P.complet && P.complet.sid !== P.seance.sid) P.complet = null;
     rendreTout();
   }, e => { console.warn(e); $("sync").textContent = "● base illisible (règles v9 publiées ?)"; }));
@@ -262,12 +277,15 @@ function rendreSeance() {
     return;
   }
   const s = P.seance, c = P.complet;
-  let h = '<div class="carte"><h3>' + esc(c.titre) + "</h3><p class=\"aide\" style=\"margin:0\">" + esc(Q.MODES[c.mode]) + " · " + (c.formatif ? "formatif" : "noté")
+  const jj = c.mode === "jeu" ? Q.jeuPropre(s.jeu) : null;
+  let h = '<div class="carte"><h3>' + esc(c.titre) + "</h3><p class=\"aide\" style=\"margin:0\">" + esc(Q.MODES[c.mode]) + " · "
+    + (jj ? jj.duree + " s par question" + (jj.n ? " · " + jj.n + " équipes " + (jj.choix === "eleves" ? "choisies par les élèves" : "tirées au hasard") : "") : c.formatif ? "formatif" : "noté")
     + (c.fin ? " · jusqu'à " + esc(dateFr(c.fin)) : "") + " · " + esc(libCible(CLASSE, c.groupe)) + "</p></div>";
-  h += c.mode === "rythme" ? rendreRythme() : rendrePilote();
-  h += '<div class="actions"><button class="gros sec" id="ecran2">Écran du vidéoprojecteur ↗</button><button class="gros danger" id="fermer">Fermer la séance</button></div>';
+  h += c.mode === "jeu" ? rendreJeuProf() : c.mode === "rythme" ? rendreRythme() : rendrePilote();
+  h += '<div class="actions"><button class="gros sec" id="ecran2">Écran du vidéoprojecteur ↗</button><button class="gros danger" id="fermer">' + (c.mode === "jeu" ? "Arrêter la partie" : "Fermer la séance") + "</button></div>";
   z.innerHTML = h;
   brancherSeance();
+  majChrono();
 }
 function repartition(q, i) {
   const reps = reponsesSeance().map(r => (r.r || {})[String(i)]).map(r => Q.reponsePropre(q, r)).filter(Boolean);
@@ -442,6 +460,216 @@ function brancherSeance() {
     await ecrireProf(await idEncours(CLASSE), c); await publier({ phase: "correction" });
   });
   brancherRapide();
+  brancherJeu($("v-seance"));
+}
+
+/* ------------------------------------------------------------------ jeu chrono (v65.37), façon Kahoot
+   salle d'attente (les élèves rejoignent, QR code) → question (chrono, propositions en couleur) → correction
+   (répartition des réponses, bonne réponse, explication) → classement (les 5 premiers) → question suivante … → podium.
+   Le chrono de chaque appareil part quand il reçoit la question : rien ne dépend de l'heure des appareils.
+   L'écran du vidéoprojecteur et la page du professeur peuvent tous deux mener la partie (mêmes boutons) ;
+   à la fin du chrono, ou quand tous les joueurs ont répondu, la correction s'affiche toute seule. */
+const J = () => Q.jeuPropre(P.seance && P.seance.jeu);
+const enJeu = () => !!(P.seance && P.seance.etat === "ouverte" && P.seance.mode === "jeu" && P.complet && P.complet.sid === P.seance.sid);
+/* questions dont la correction est faite (comptent dans les points) */
+function nbFaites(s) { return !s ? 0 : ["correction", "classement", "podium"].includes(s.phase) ? (s.cour || 0) + 1 : s.cour || 0; }
+const DEBUTS = (() => { try { return new Map(JSON.parse(sessionStorage.getItem("direct.debuts") || "[]")); } catch (e) { return new Map(); } })();
+/* l'heure (de cet appareil) où il a vu s'ouvrir la question en cours */
+function debutQuestion() {
+  const s = P.seance;
+  if (!s || s.mode !== "jeu" || s.etat !== "ouverte" || s.phase !== "question") return 0;
+  const k = s.sid + "|" + s.cour;
+  if (!DEBUTS.has(k)) {
+    DEBUTS.set(k, maintenant());
+    try { sessionStorage.setItem("direct.debuts", JSON.stringify([...DEBUTS].slice(-60))); } catch (e) { }
+  }
+  return DEBUTS.get(k);
+}
+function resteMs() { const t0 = debutQuestion(); return t0 ? Math.max(0, J().duree * 1000 - (maintenant() - t0)) : 0; }
+/* les joueurs : les élèves qui ont rejoint la partie (leur fiche de réponses existe) */
+function joueurs() {
+  const sid = P.seance && P.seance.sid;
+  return [...P.reponses.values()].filter(r => r.sid === sid).map(r => Object.assign({ uid: r.uid, r: r.r || {} }, personne(r.identifiant, r.prenom)));
+}
+/* sur l'écran : prénom et initiale, ou (noms masqués) « Joueur 7 », numéro fixe pendant toute la partie */
+function nomJoueur(x, noms) {
+  if (noms) return (x.prenom || "?") + (x.nom ? " " + x.nom[0] + "." : "");
+  return "Joueur " + (joueurs().map(y => y.uid).sort().indexOf(x.uid) + 1);
+}
+/* les questions de la partie : le questionnaire complet, ou (partie fermée) celles publiées, réponses comprises */
+function questionsJeu() {
+  return P.complet && P.seance && P.complet.sid === P.seance.sid ? P.complet.questions : ((P.seance && P.seance.questions) || []).map(q => Q.normaliser(q) || { t: "libre", q: "" });
+}
+function classementActuel(nb) {
+  const js = joueurs(), par = new Map(js.map(x => [x.uid, x]));
+  const cl = Q.classementJeu(questionsJeu(), js, nb === undefined ? nbFaites(P.seance) : nb, J());
+  cl.joueurs.forEach(x => Object.assign(x, par.get(x.uid) || {}, { uid: x.uid }));
+  return cl;
+}
+/* ce que le téléphone de l'élève lit pour connaître son rang : les totaux, sans nom */
+function majJeu(nb) {
+  const cl = classementActuel(nb);
+  return Object.assign({}, P.seance.jeu || {}, { totaux: cl.joueurs.map(x => x.total), equipes: cl.equipes.map(e => ({ k: e.k, total: e.total, membres: e.membres })) });
+}
+function ontRepondu(i) { return joueurs().filter(x => x.r && x.r[String(i)]).length; }
+/* la prochaine étape de la partie, la même sur la page du professeur et sur l'écran */
+function suiteJeu() {
+  const s = P.seance, n = P.complet.questions.length, der = s.cour >= n - 1;
+  return {
+    attente: { t: "Commencer la partie ▶", f: () => publier({ phase: "question", cour: 0 }) },
+    question: { t: "Arrêter le chrono", f: () => publier({ phase: "correction", jeu: majJeu(s.cour + 1) }) },
+    correction: { t: "Classement →", f: () => publier({ phase: "classement", jeu: majJeu(s.cour + 1) }) },
+    classement: der ? { t: "Podium final 🏆", f: () => publier({ phase: "podium", jeu: majJeu(s.cour + 1) }) }
+      : { t: "Question suivante →", f: () => publier({ phase: "question", cour: s.cour + 1, indice: 1, jeu: majJeu(s.cour + 1) }) },
+    podium: { t: "Terminer et archiver", f: () => fermer() }
+  }[s.phase] || null;
+}
+let enCours = false, dernierClic = 0;
+function brancherJeu(zone) {
+  if (!zone) return;
+  zone.querySelectorAll("[data-jeu]").forEach(b => b.onclick = async () => {
+    b.blur();
+    if (enCours || !enJeu() || maintenant() - dernierClic < 700) return;       // un double appui ne saute pas une étape
+    const sj = suiteJeu(); if (!sj) return;
+    enCours = true; dernierClic = maintenant();
+    try { await sj.f(); } catch (e) { console.error(e); toast("Échec : " + e.message); } finally { enCours = false; }
+  });
+  zone.querySelectorAll("[data-jeu-sauter]").forEach(b => b.onclick = async () => {
+    b.blur();
+    if (enCours || !enJeu() || P.seance.phase !== "correction" || maintenant() - dernierClic < 700) return;
+    const s = P.seance; enCours = true; dernierClic = maintenant();
+    try { await (s.cour >= P.complet.questions.length - 1 ? publier({ phase: "podium", jeu: majJeu(s.cour + 1) }) : publier({ phase: "question", cour: s.cour + 1, indice: 1, jeu: majJeu(s.cour + 1) })); }
+    catch (e) { toast("Échec : " + e.message); } finally { enCours = false; }
+  });
+}
+/* chaque quart de seconde : le chrono, et la correction toute seule à la fin du temps ou quand tous ont répondu */
+let dernierAuto = "";
+setInterval(() => {
+  if (!enJeu() || P.seance.phase !== "question") return;
+  majChrono();
+  const s = P.seance, k = s.sid + "|" + s.cour, nj = joueurs().length;
+  const fini = resteMs() <= 0 || (nj > 0 && ontRepondu(s.cour) >= nj);
+  if (fini && dernierAuto !== k && !enCours) {
+    dernierAuto = k;
+    /* un petit délai : les dernières réponses parties juste avant la fin ont le temps d'arriver */
+    setTimeout(() => {
+      if (!enJeu() || P.seance.phase !== "question" || P.seance.sid + "|" + P.seance.cour !== k) return;
+      publier({ phase: "correction", jeu: majJeu(P.seance.cour + 1) }).catch(e => console.warn(e));
+    }, resteMs() <= 0 ? 1200 : 300);
+  }
+}, 250);
+function majChrono() {
+  if (!enJeu()) return;
+  if (ECRAN) { planifierEcran(); return; }
+  const el = $("jeu-chrono"), b = $("jeu-chrono-b");
+  if (!el) return;
+  const r = P.seance.phase === "question" ? resteMs() : 0;
+  el.textContent = P.seance.phase === "question" ? Math.ceil(r / 1000) + " s" : "";
+  if (b) b.style.width = (P.seance.phase === "question" ? r / (J().duree * 10) : 0) + "%";
+  const n = $("jeu-ont"); if (n && P.seance.phase === "question") n.textContent = ontRepondu(P.seance.cour) + " / " + joueurs().length;
+}
+const PHASES_JEU = { attente: "Salle d'attente : les élèves rejoignent la partie", question: "Chrono en cours", correction: "Correction", classement: "Classement", podium: "Podium final" };
+function rendreJeuProf() {
+  const s = P.seance, c = P.complet, j = J(), js = joueurs(), i = s.cour, q = c.questions[i], sj = suiteJeu();
+  let h = '<div class="carte jeu-prof"><p class="aide" style="margin:0 0 6px">' + (s.phase === "attente" ? "" : "Question " + (i + 1) + " / " + c.questions.length + " · ") + esc(PHASES_JEU[s.phase] || "") + "</p>";
+  if (s.phase === "attente") {
+    h += '<div class="compte">' + js.length + " <small>joueur" + (js.length > 1 ? "s" : "") + " · " + roster().length + " élèves dans " + esc(libCible(CLASSE, s.groupe)) + "</small></div>";
+    h += '<div class="qui">' + js.map(x => '<span class="ok">' + esc(x.prenom + (x.nom ? " " + x.nom[0] + "." : "")) + "</span>").join("") + "</div>";
+    if (j.n) h += equipesSalleHtml(false);
+    h += '<p class="aide">Les élèves ouvrent <b>' + esc(SITE + PAGE_ELEVE) + "</b> (QR code au vidéoprojecteur) : ils arrivent ici dès que la page est ouverte.</p>";
+  } else if (q) {
+    h += '<div class="enonce">' + q.q + Q.imageHtml(q, "q-img") + "</div>";
+    if (s.phase === "question") h += '<div class="jeu-ch"><span id="jeu-chrono"></span><div class="jeu-chb"><i id="jeu-chrono-b"></i></div><span class="compte" style="font-size:20px"><span id="jeu-ont">'
+      + ontRepondu(i) + " / " + js.length + "</span> <small>réponses</small></span></div>";
+    else {
+      const rep = repartition(q, i);
+      h += q.choix ? barresHtml(q, rep, true) : reponsesTexte(q, rep);
+      if (q.expl) h += '<p class="aide" style="margin:8px 0 0"><b>Explication :</b> ' + q.expl + "</p>";
+    }
+  }
+  h += '<div class="actions">' + (sj ? '<button class="gros" data-jeu="1">' + esc(sj.t) + "</button>" : "")
+    + (s.phase === "correction" ? '<button class="gros sec" data-jeu-sauter="1">Sans le classement : ' + (i >= c.questions.length - 1 ? "podium" : "question suivante") + "</button>" : "") + "</div></div>";
+  if (s.phase !== "attente") {
+    const cl = classementActuel();
+    h += '<div class="carte"><h3>' + (s.phase === "podium" ? "Classement final" : "Classement après " + nbFaites(s) + " question" + (nbFaites(s) > 1 ? "s" : "")) + "</h3>";
+    if (j.n) h += '<div class="jeu-l">' + cl.equipes.map(e => '<div style="--c:' + e.c + '"><b>' + e.rang + ".</b><span>" + esc(e.nom) + " <small>(" + e.membres + ")</small></span><b>" + Q.pointsFr(e.total) + "</b></div>").join("") + "</div>";
+    h += '<div class="jeu-l">' + cl.joueurs.slice(0, s.phase === "podium" ? 40 : 10).map(x => "<div><b>" + x.rang + ".</b><span>" + esc(x.aff) + (x.serie >= 2 ? " <small>🔥 " + x.serie + "</small>" : "") + "</span><b>"
+      + Q.pointsFr(x.total) + "</b></div>").join("") + "</div>" + (cl.joueurs.length > 10 && s.phase !== "podium" ? '<p class="aide">… et ' + (cl.joueurs.length - 10) + " autres.</p>" : "") + "</div>";
+    h += '<div class="carte"><h3>Tableau des réponses</h3>' + grilleHtml({ noms: true, juste: true, cols: Math.min(c.questions.length, s.cour + 1), cachee: s.phase === "question" ? s.cour : undefined }) + "</div>";
+  }
+  return h;
+}
+function reponsesTexte(q, rep) {
+  if (q.t === "num") return (Q.connue(q) ? "<p>Attendu : <b>" + esc(nbFr(q.num.v)) + " " + esc(q.num.u || "") + "</b> · justes : <b>" + rep.justes + "</b></p>" : "")
+    + '<div class="libres">' + rep.reps.map(r => "<div>" + esc(r.j ? "je ne sais pas" : nbFr(r.n)) + "</div>").join("") + "</div>";
+  if (q.t === "mot") return "<p>Le mot : <b>" + esc(q.mot || "?") + "</b> · justes : <b>" + rep.justes + "</b></p>";
+  return '<div class="libres">' + rep.reps.map(r => "<div>" + esc(r.j ? "je ne sais pas" : r.x) + "</div>").join("") + "</div>";
+}
+/* les équipes dans la salle d'attente (combien de joueurs dans chacune) */
+function equipesSalleHtml(ecran) {
+  const j = J(), cpt = Q.EQUIPES.slice(0, j.n).map(() => 0);
+  for (const x of joueurs()) { const k = Q.equipeJeu(j, x.uid, x.r); if (k >= 0) cpt[k]++; }
+  return '<div class="' + (ecran ? "jec-eqs" : "qui") + '">' + Q.EQUIPES.slice(0, j.n).map((e, k) => '<span style="--c:' + e.c + '" class="eq">Équipe ' + esc(e.nom) + " · " + cpt[k] + "</span>").join("") + "</div>";
+}
+/* l'écran du vidéoprojecteur pendant la partie */
+function rendreEcranJeu(z, s) {
+  const c = P.complet, j = J(), js = joueurs(), noms = reglage("direct.ecranNoms") !== "non", i = s.cour;
+  const qs = c && c.sid === s.sid ? c.questions : (s.questions || []).map(q => Q.normaliser(q) || { t: "libre", q: "" });
+  const q = qs[i], url = SITE + PAGE_ELEVE, sj = c && c.sid === s.sid ? suiteJeu() : null;
+  let h = '<div class="ec jec ph-' + esc(s.phase) + '"><div class="ec-haut"><h1>' + esc(s.titre) + "</h1>";
+  const bas = extra => '<div class="ec-bas"><span>' + esc(libCible(CLASSE, s.groupe)) + " · " + j.duree + ' s par question</span><span class="ec-b">' + (extra || "")
+    + (s.phase === "correction" ? '<button type="button" data-jeu-sauter="1">Sans le classement</button>' : "")
+    + '<button type="button" id="ec-noms">' + (noms ? "Masquer les noms" : "Afficher les noms") + '</button><button type="button" id="plein">Plein écran</button>'
+    + (sj ? '<button type="button" class="fort" id="jeu-suite" data-jeu="1">' + esc(sj.t) + "</button>" : "") + "</span></div></div>";
+  if (s.phase === "attente") {
+    h += '<span class="n">' + js.length + " <small>joueur" + (js.length > 1 ? "s" : "") + "</small></span></div>";
+    h += '<div class="ec-corps"><div class="ec-q"><p class="jec-titre">Rejoignez la partie sur votre téléphone</p><p class="ec-msg">Connectez-vous au site, puis ouvrez <b>Questions en direct</b> (bandeau en haut de Mon espace) ou flashez le QR code.</p>'
+      + (j.n ? equipesSalleHtml(true) : "")
+      + '<div class="jec-noms">' + js.map((x, k) => "<span>" + esc(nomJoueur(x, noms)) + "</span>").join("") + "</div></div>"
+      + '<div class="ec-qr">' + svgQr(url) + "<code>" + esc(url) + "</code></div></div>";
+    poser(z, h + bas()); brancherEcran(); return;
+  }
+  if (s.phase === "podium") {
+    const cl = classementActuel();
+    h += '<span class="n">' + js.length + " <small>joueurs</small></span></div>";
+    const l = j.n ? cl.equipes.map(e => ({ nom: e.nom, c: e.c, total: e.total, rang: e.rang, sous: e.membres + " joueur" + (e.membres > 1 ? "s" : "") }))
+      : cl.joueurs.map((x, k) => ({ nom: nomJoueur(x, noms), total: x.total, rang: x.rang, sous: x.justes + " / " + x.notees + " justes" }));
+    const marche = (x, pl) => x ? '<div class="jec-m m' + pl + '"' + (x.c ? ' style="--c:' + x.c + '"' : "") + '><span class="nm">' + esc(x.nom) + '</span><span class="pt">' + Q.pointsFr(x.total) + '</span><small>' + esc(x.sous) + '</small><div class="socle">' + ["", "🥇", "🥈", "🥉"][pl] + "</div></div>" : '<div class="jec-m m' + pl + ' vide"></div>';
+    h += '<div class="ec-corps jec-podium"><div class="jec-marches">' + marche(l[1], 2) + marche(l[0], 1) + marche(l[2], 3) + "</div>"
+      + (l.length > 3 ? '<div class="jec-suite">' + l.slice(3, 8).map(x => "<span>" + x.rang + ". " + esc(x.nom) + " · " + Q.pointsFr(x.total) + "</span>").join("") + "</div>" : "")
+      + (j.n && cl.joueurs.length ? '<div class="jec-suite"><span>Meilleurs joueurs :</span>' + cl.joueurs.slice(0, 3).map(x => '<span style="border-left:.5vw solid ' + (x.eq >= 0 ? Q.EQUIPES[x.eq].c : "#2f7fc1") + '">' + x.rang + ". " + esc(nomJoueur(x, noms)) + " · " + Q.pointsFr(x.total) + "</span>").join("") + "</div>" : "") + "</div>";
+    poser(z, h + bas()); brancherEcran(); return;
+  }
+  if (!q) { poser(z, h + '</div><div class="ec-corps"><p class="ec-msg">La question arrive…</p></div>' + bas()); brancherEcran(); return; }
+  if (s.phase === "classement") {
+    const cl = classementActuel();
+    h += '<span class="n">Après la question ' + (i + 1) + " <small>/ " + qs.length + "</small></span></div>";
+    h += '<div class="ec-corps jec-cl"><p class="jec-titre">Classement</p>';
+    if (j.n) h += '<div class="jec-lignes">' + cl.equipes.map(e => '<div class="jec-li" style="--c:' + e.c + '"><b>' + e.rang + '</b><span class="nm">' + esc(e.nom) + "</span>"
+      + '<span class="g">' + (e.gain ? "+" + Q.pointsFr(e.gain) : "") + '</span><span class="pt">' + Q.pointsFr(e.total) + "</span></div>").join("") + "</div>";
+    h += '<div class="jec-lignes' + (j.n ? " petit" : "") + '">' + cl.joueurs.slice(0, j.n ? 3 : 5).map((x, k) => '<div class="jec-li"' + (x.eq >= 0 ? ' style="--c:' + Q.EQUIPES[x.eq].c + '"' : "") + '><b>' + x.rang + '</b><span class="nm">' + esc(nomJoueur(x, noms))
+      + (x.serie >= 2 ? ' <small>🔥 ' + x.serie + " d'affilée</small>" : "") + '</span><span class="g">' + (x.gain ? "+" + Q.pointsFr(x.gain) : "") + '</span><span class="pt">' + Q.pointsFr(x.total) + "</span></div>").join("") + "</div></div>";
+    poser(z, h + bas()); brancherEcran(); return;
+  }
+  const rep = repartition(q, i), voir = s.phase === "correction", bonne = voir && Q.connue(q);
+  const reste = s.phase === "question" ? resteMs() : 0;
+  h += '<span class="n">' + (voir ? rep.total : ontRepondu(i)) + " <small>/ " + js.length + " réponses</small></span></div>";
+  h += '<div class="ec-corps jec-corps"><div class="ec-q"><p class="ec-msg ec-num">Question ' + (i + 1) + " / " + qs.length
+    + (bonne && rep.total ? ' · <b class="ec-ok">' + pct(rep.justes, rep.total) + " % de réponses justes</b>" : "") + "</p>";
+  h += '<div class="e">' + q.q + Q.imageHtml(q, "q-img") + "</div>";
+  if (s.phase === "question") h += '<div class="jec-chrono"><span>' + Math.ceil(reste / 1000) + '</span><div><i style="width:' + (reste / (j.duree * 10)).toFixed(1) + '%"></i></div></div>';
+  if (q.choix) {
+    const max = Math.max(1, ...rep.n);
+    if (voir) h += '<div class="jec-histo">' + q.choix.map((t, k) => { const f = k === q.jnsp ? { f: "?", c: "#6b7785" } : Q.FORMES[k];
+      return '<div class="' + (bonne && q.b.includes(k) ? "bon" : bonne ? "terne" : "") + '" style="--c:' + f.c + '"><span class="v">' + rep.n[k] + '</span><i style="height:' + Math.round(rep.n[k] / max * 100) + '%"></i><span class="f">' + f.f + (bonne && q.b.includes(k) ? " ✓" : "") + "</span></div>"; }).join("") + "</div>";
+    h += '<div class="jec-tuiles">' + q.choix.map((t, k) => { const f = k === q.jnsp ? { f: "?", c: "#6b7785" } : Q.FORMES[k];
+      return '<div class="jec-t' + (bonne ? (q.b.includes(k) ? " bon" : " terne") : "") + '" style="--c:' + f.c + '"><span class="f">' + f.f + "</span><span>" + t + "</span>" + (bonne && q.b.includes(k) ? '<span class="ok">✓</span>' : "") + "</div>"; }).join("") + "</div>";
+  } else if (q.t === "mot") h += reponsesEcran(q, rep, voir, bonne);
+  else if (voir) h += reponsesEcran(q, rep, true, bonne);
+  else h += '<p class="ec-msg">' + (q.t === "num" ? "Réponse : un nombre, à taper sur le téléphone." : "Réponse à taper sur le téléphone.") + "</p>";
+  if (bonne && q.expl && q.choix) h += '<div class="ec-expl">' + q.expl + "</div>";
+  h += "</div></div>";
+  poser(z, h + bas()); brancherEcran();
 }
 
 /* ------------------------------------------------------------------ question rapide */
@@ -646,8 +874,17 @@ function rendreBrouillon() {
   const m = reglage("direct.mode2") || "rythme", f = reglage("direct.formatif") !== "non", mel = reglage("direct.melange") !== "non";
   h += '<div class="carte"><h3>3. Lancer pour ' + esc(libCible(CLASSE, P.groupe)) + "</h3>"
     + '<div class="ligne-opt"><label><input type="radio" name="mode" value="rythme"' + (m === "rythme" ? " checked" : "") + "> <b>Les élèves avancent seuls</b>&nbsp;(à leur rythme)</label>"
-    + '<label><input type="radio" name="mode" value="pilote"' + (m === "pilote" ? " checked" : "") + "> Vous faites avancer la classe, question par question</label></div>"
-    + '<div class="ligne-opt"><label><input type="radio" name="form" value="oui"' + (f ? " checked" : "") + "> Formatif (correction tout de suite)</label>"
+    + '<label><input type="radio" name="mode" value="pilote"' + (m === "pilote" ? " checked" : "") + "> Vous faites avancer la classe, question par question</label>"
+    + '<label><input type="radio" name="mode" value="jeu"' + (m === "jeu" ? " checked" : "") + "> 🏆 <b>Jeu chrono</b>&nbsp;: chrono, points, classement et podium</label></div>"
+    + '<div class="ligne-opt" id="opt-jeu"><label>Temps par question <select id="jeu-duree">' + Q.DUREES.map(d => '<option value="' + d + '"' + (String(d) === (reglage("direct.jeuDuree") || "20") ? " selected" : "") + ">" + d + " s</option>").join("") + "</select></label>"
+    + '<label>Équipes <select id="jeu-eq">' + [["0", "non, chacun pour soi"], ["2", "2 équipes"], ["3", "3 équipes"], ["4", "4 équipes"], ["5", "5 équipes"], ["6", "6 équipes"]]
+      .map(([v, t]) => '<option value="' + v + '"' + (v === (reglage("direct.jeuEq") || "0") ? " selected" : "") + ">" + t + "</option>").join("") + "</select></label>"
+    + '<label id="jeu-choix-l">Composées <select id="jeu-choix"><option value="eleves"' + (reglage("direct.jeuChoix") !== "hasard" ? " selected" : "") + ">par les élèves (îlots, binômes)</option>"
+      + '<option value="hasard"' + (reglage("direct.jeuChoix") === "hasard" ? " selected" : "") + ">au hasard</option></select></label>"
+    + '<span class="aide" style="flex-basis:100%">Au vidéoprojecteur : la question, le chrono et les propositions en couleur ; sur le téléphone, seulement les boutons de couleur. '
+      + "Une bonne réponse rapporte de 1000 points (tout de suite) à 500 (à la dernière seconde), plus un bonus de série. "
+      + "Après chaque question : les réponses de la classe, puis les 5 premiers. Résultats dans « Séances passées ».</span></div>"
+    + '<div class="ligne-opt" id="opt-form"><label><input type="radio" name="form" value="oui"' + (f ? " checked" : "") + "> Formatif (correction tout de suite)</label>"
     + '<label><input type="radio" name="form" value="non"' + (f ? "" : " checked") + "> Noté (correction quand vous la montrez)</label></div>"
     + '<div class="ligne-opt" id="opt-rythme"><label><input type="checkbox" id="melange"' + (mel ? " checked" : "") + "> Mélanger questions et propositions</label>"
     + '<label>Heure limite (facultatif) <input type="datetime-local" id="fin"></label></div>'
@@ -674,8 +911,13 @@ function rendreBrouillon() {
     } catch (e) { toast("Image illisible : " + e.message); }
   };
   $("b-rien").onclick = () => { b.coches = b.coches.map(() => false); rendreBrouillon(); };
-  const majOpt = () => { const r = z.querySelector("[name=mode]:checked").value === "rythme"; $("opt-rythme").style.display = $("opt-course").style.display = r ? "" : "none"; };
-  z.querySelectorAll("[name=mode]").forEach(r => r.onchange = majOpt); majOpt();
+  const majOpt = () => {
+    const v = z.querySelector("[name=mode]:checked").value, r = v === "rythme";
+    $("opt-rythme").style.display = $("opt-course").style.display = r ? "" : "none";
+    $("opt-jeu").style.display = v === "jeu" ? "" : "none"; $("opt-form").style.display = v === "jeu" ? "none" : "";
+    $("jeu-choix-l").style.display = $("jeu-eq").value === "0" ? "none" : "";
+  };
+  z.querySelectorAll("[name=mode]").forEach(r => r.onchange = majOpt); $("jeu-eq").onchange = majOpt; majOpt();
   const g = $("b-garder");
   if (g) g.onclick = async () => {
     try {
@@ -696,6 +938,14 @@ function rendreBrouillon() {
     const course = +$("course").value;
     reglage("direct.mode2", mode); reglage("direct.formatif", formatif ? "oui" : "non"); reglage("direct.melange", melange ? "oui" : "non"); reglage("direct.course", String(course));
     const qs = b.questions.filter((q, i) => b.coches[i]);
+    if (mode === "jeu") {
+      const duree = +$("jeu-duree").value, equipes = +$("jeu-eq").value, choix = $("jeu-choix").value;
+      reglage("direct.jeuDuree", String(duree)); reglage("direct.jeuEq", String(equipes)); reglage("direct.jeuChoix", choix);
+      const sans = qs.filter(q => !Q.connue(q)).length;
+      if (sans) toast(sans + " question" + (sans > 1 ? "s" : "") + " sans bonne réponse connue : elle" + (sans > 1 ? "s" : "") + " ne rapporte" + (sans > 1 ? "nt" : "") + " pas de points.");
+      avantLancer(() => lancer({ titre: b.titre, questions: qs, fil: b.fil }, { mode, duree, equipes, choix }));
+      return;
+    }
     avantLancer(() => lancer({ titre: b.titre, questions: qs, fil: b.fil }, { mode, formatif, melange: mode === "rythme" && melange, fin: mode === "rythme" ? fin : 0, course }));
   };
 }
@@ -717,7 +967,8 @@ async function rendrePassees() {
   const arch = P.prof.filter(x => x.sorte === "archive" && x.classe === CLASSE).sort((a, b) => (b.debut || 0) - (a.debut || 0));
   if (!arch.length) { z.innerHTML = '<p class="vide">Aucune séance passée pour ' + esc(libClasse(CLASSE)) + ".</p>"; return; }
   z.innerHTML = '<div class="carte">' + arch.map(a => {
-    const notes = a.reponses.map(r => Q.score(a.questions, propresDe(a, r)).sur20).filter(x => x !== null);
+    const qa = a.mode === "jeu" && Number.isInteger(a.joue) ? a.questions.slice(0, Math.max(1, a.joue)) : a.questions;
+    const notes = a.reponses.map(r => Q.score(qa, propresDe(a, r)).sur20).filter(x => x !== null);
     const moy = notes.length ? Math.round(notes.reduce((s, x) => s + x, 0) / notes.length * 10) / 10 : null;
     return '<div class="arch" data-arch="' + esc(a.id) + '"><span><b>' + esc(a.titre) + "</b><small>" + esc(dateFr(a.debut)) + (a.groupe ? " · " + esc(a.groupe) : "") + " · " + esc(Q.MODES[a.mode] || a.mode) + " · " + a.reponses.length + " élève" + (a.reponses.length > 1 ? "s" : "")
       + (moy !== null ? " · moyenne " + nbFr(moy) + "/20" : "") + "</small></span><span>›</span></div>";
@@ -730,7 +981,7 @@ function propresDe(a, r) {
   return res;
 }
 function lignesArchive(a) {
-  const qs = a.questions.map(q => Q.normaliser(q) || { t: "libre", q: "" });
+  const qs = a.questions.map(q => Q.normaliser(q) || { t: "libre", q: "" }).slice(0, a.mode === "jeu" && Number.isInteger(a.joue) ? Math.max(1, a.joue) : undefined);
   const par = new Map(a.reponses.map(r => [r.identifiant || r.uid, r]));
   const classe = (R && R.eleves || []).filter(e => e.classe === a.classe && (!a.groupe || e.groupe === a.groupe));
   const lignes = classe.map(e => ({ e: personne(e.id, e.prenom), r: par.get(e.id) || null, id: e.id }));
@@ -738,33 +989,57 @@ function lignesArchive(a) {
   lignes.sort((x, y) => x.e.tri.localeCompare(y.e.tri, "fr"));
   return { qs, lignes };
 }
+/* v65.37 : les notions mal comprises : questions réussies par moins de 60 % de ceux qui ont répondu, de la moins
+   réussie à la plus réussie, avec le paragraphe du cours à revoir quand la question vient d'un bilan du site */
+function notionsHtml(qs, reussite) {
+  const l = qs.map((q, i) => ({ q, i, ok: reussite[i].ok, tot: reussite[i].tot })).filter(x => Q.connue(x.q) && x.tot && x.ok / x.tot < 0.6)
+    .sort((a, b) => a.ok / a.tot - b.ok / b.tot);
+  if (!l.length) return '<p class="aide" style="margin-top:10px"><b>Notions à revoir :</b> aucune question sous 60 % de réussite.</p>';
+  return '<h3 style="margin:14px 0 6px">Notions à revoir</h3><div class="notions">' + l.slice(0, 8).map(x => {
+    const m = /À revoir\s*:\s*([^<]+)/.exec(x.q.expl || "");
+    return '<div><b>' + pct(x.ok, x.tot) + " %</b><span>n° " + (x.i + 1) + " · " + esc(Q.sansBalises(x.q.q).slice(0, 140)) + (m ? "<small>À revoir : " + esc(m[1].trim()) + "</small>" : "") + "</span></div>";
+  }).join("") + "</div>";
+}
 function rendreArchive(z, a) {
   if (!a) { P.vueArchive = null; rendrePassees(); return; }
   const { qs, lignes } = lignesArchive(a);
   let h = '<button class="mini" id="a-retour">← Toutes les séances</button><div class="carte" style="margin-top:10px"><h3>' + esc(a.titre) + '</h3><p class="aide" style="margin:0">' + esc(dateFr(a.debut))
-    + " · " + esc(Q.MODES[a.mode] || a.mode) + " · " + (a.formatif ? "formatif" : "noté") + " · " + esc(libCible(a.classe, a.groupe)) + "</p>";
-  const parQ = qs.map((q, i) => { let ok = 0, tot = 0; for (const l of lignes) { if (!l.r) continue; const x = Q.reponsePropre(q, (l.r.r || {})[String(i)]); if (x) { tot++; if (Q.juste(q, x)) ok++; } } return Q.connue(q) && tot ? pct(ok, tot) + "%" : ""; });
-  h += '<div class="grille-r tab"><table><thead><tr><th>Élève</th>' + qs.map((q, i) => '<th class="c" title="' + esc(Q.sansBalises(q.q).slice(0, 120)) + '">' + (i + 1) + "</th>").join("") + '<th class="c">/20</th></tr>'
-    + '<tr><th style="font-weight:500;color:var(--gris)">Réussite</th>' + parQ.map(x => '<th class="c" style="font-weight:500">' + x + "</th>").join("") + "<th></th></tr></thead><tbody>";
+    + " · " + esc(Q.MODES[a.mode] || a.mode) + " · " + (a.mode === "jeu" ? Q.jeuPropre(a.jeu).duree + " s par question" : a.formatif ? "formatif" : "noté") + " · " + esc(libCible(a.classe, a.groupe)) + "</p>";
+  const reussite = qs.map((q, i) => { let ok = 0, tot = 0; for (const l of lignes) { if (!l.r) continue; const x = Q.reponsePropre(q, (l.r.r || {})[String(i)]); if (x) { tot++; if (Q.juste(q, x)) ok++; } } return { ok, tot }; });
+  const parQ = qs.map((q, i) => Q.connue(q) && reussite[i].tot ? pct(reussite[i].ok, reussite[i].tot) + "%" : "");
+  /* v65.37 : jeu chrono : points et rang de chacun, podium */
+  const jeu = a.mode === "jeu" ? Q.jeuPropre(a.jeu) : null;
+  const cl = jeu ? Q.classementJeu(qs, a.reponses.map(r => ({ uid: r.uid, r: r.r || {} })), qs.length, jeu) : null;
+  const pts = cl ? new Map(cl.joueurs.map(x => [x.uid, x])) : null;
+  if (cl && cl.joueurs.length) {
+    const nom = uid => { const r = a.reponses.find(x => x.uid === uid); return r ? personne(r.identifiant, r.prenom).aff : "?"; };
+    h += '<div class="jeu-l" style="margin-top:10px">' + (jeu.n ? cl.equipes.map(e => '<div style="--c:' + e.c + '"><b>' + e.rang + ".</b><span>" + esc(e.nom) + " <small>(" + e.membres + ")</small></span><b>" + Q.pointsFr(e.total) + "</b></div>").join("") : "")
+      + cl.joueurs.slice(0, 3).map(x => "<div><b>" + ["🥇", "🥈", "🥉"][x.rang - 1 > 2 ? 2 : x.rang - 1] + "</b><span>" + esc(nom(x.uid)) + " <small>" + x.justes + " / " + x.notees + " justes</small></span><b>" + Q.pointsFr(x.total) + "</b></div>").join("") + "</div>";
+  }
+  h += '<div class="grille-r tab"><table><thead><tr><th>Élève</th>' + qs.map((q, i) => '<th class="c" title="' + esc(Q.sansBalises(q.q).slice(0, 120)) + '">' + (i + 1) + "</th>").join("") + '<th class="c">/20</th>' + (cl ? '<th class="c">Points</th><th class="c">Rang</th>' : "") + "</tr>"
+    + '<tr><th style="font-weight:500;color:var(--gris)">Réussite</th>' + parQ.map(x => '<th class="c" style="font-weight:500">' + x + "</th>").join("") + "<th></th>" + (cl ? "<th></th><th></th>" : "") + "</tr></thead><tbody>";
   for (const l of lignes) {
-    const pr = l.r ? propresDe(a, l.r) : {}, sc = Q.score(qs, pr);
+    const pr = l.r ? propresDe(a, l.r) : {}, sc = Q.score(qs, pr), p = pts && l.r ? pts.get(l.r.uid) : null;
     h += '<tr><td class="nom">' + esc(l.e.aff) + "</td>" + qs.map((q, i) => {
       const x = pr[i]; if (!x) return '<td class="c"></td>';
       const j = Q.juste(q, x);
-      return '<td class="c ' + (j === true ? "ok" : j === false ? "ko" : "att") + '" title="' + esc(Q.texteReponse(q, x)) + '">' + (j === true ? "✓" : j === false ? "✗" : "•") + "</td>";
-    }).join("") + '<td class="num">' + (l.r ? (sc.sur20 !== null ? nbFr(sc.sur20) : "") : "abs") + "</td></tr>";
+      return '<td class="c ' + (j === true ? "ok" : j === false ? "ko" : "att") + '" title="' + esc(Q.texteReponse(q, x)) + (typeof x.d === "number" ? " · " + nbFr(Math.round(x.d / 100) / 10) + " s" : "") + '">' + (j === true ? "✓" : j === false ? "✗" : "•") + "</td>";
+    }).join("") + '<td class="num">' + (l.r ? (sc.sur20 !== null ? nbFr(sc.sur20) : "") : "abs") + "</td>"
+      + (cl ? '<td class="num">' + (p ? Q.pointsFr(p.total) : "") + '</td><td class="num">' + (p ? p.rang : "") + "</td>" : "") + "</tr>";
   }
   h += "</tbody></table></div>";
+  h += notionsHtml(qs, reussite);
   h += '<div class="actions"><button class="gros" id="a-csv">Exporter (CSV, Excel)</button><button class="gros sec" id="a-pronote">Copier les notes pour Pronote</button><button class="gros danger" id="a-suppr">Supprimer</button></div>'
     + '<p class="aide">Pronote : les notes sur 20 dans l\'ordre alphabétique de la classe, une par ligne (« Abs » pour un élève sans réponse), à coller dans la colonne du devoir.</p></div>';
   z.innerHTML = h;
   $("a-retour").onclick = () => { P.vueArchive = null; rendrePassees(); };
   $("a-csv").onclick = () => {
-    const tete = ["Nom", "Prénom", "Identifiant"].concat(qs.map((q, i) => "Q" + (i + 1))).concat(["Bonnes", "Notées", "Note /20", "Rendu"]);
+    const tete = ["Nom", "Prénom", "Identifiant"].concat(qs.map((q, i) => "Q" + (i + 1))).concat(["Bonnes", "Notées", "Note /20", "Rendu"]).concat(cl ? ["Points", "Rang"] : []);
     const corps = lignes.map(l => {
-      const pr = l.r ? propresDe(a, l.r) : {}, sc = Q.score(qs, pr);
+      const pr = l.r ? propresDe(a, l.r) : {}, sc = Q.score(qs, pr), p = pts && l.r ? pts.get(l.r.uid) : null;
       return [l.e.nom, l.e.prenom, l.id].concat(qs.map((q, i) => { const x = pr[i]; if (!x) return ""; const j = Q.juste(q, x); return Q.texteReponse(q, x) + (j === true ? " ✓" : j === false ? " ✗" : ""); }))
-        .concat(l.r ? [sc.ok, sc.notees, sc.sur20 === null ? "" : nbFr(sc.sur20), l.r.fini ? "oui" : ""] : ["", "", "abs", ""]);
+        .concat(l.r ? [sc.ok, sc.notees, sc.sur20 === null ? "" : nbFr(sc.sur20), l.r.fini ? "oui" : ""] : ["", "", "abs", ""])
+        .concat(cl ? (p ? [p.total, p.rang] : ["", ""]) : []);
     });
     const questions = [[""], ["Questions"]].concat(qs.map((q, i) => ["Q" + (i + 1), Q.sansBalises(q.q), q.t === "num" && q.num ? nbFr(q.num.v) + " " + (q.num.u || "") : q.b ? q.b.map(k => Q.LETTRES[k]).join("") : ""]));
     telecharger("questions-direct_" + a.classe + "_" + new Date(a.debut).toISOString().slice(0, 10) + ".csv", csv([tete].concat(corps).concat(questions)), "text/csv;charset=utf-8");
@@ -783,6 +1058,8 @@ function rendreEcran() {
   const z = $("ecran"), s = P.seance;
   document.body.classList.add("ecran");
   const url = SITE + PAGE_ELEVE;
+  /* v65.37 : jeu chrono (le podium reste affiché une fois la partie archivée) */
+  if (s && s.mode === "jeu" && (s.etat === "ouverte" || s.phase === "podium")) { rendreEcranJeu(z, s); return; }
   let h = '<div class="ec"><div class="ec-haut"><h1>' + esc(s && s.etat === "ouverte" ? s.titre : "Questions en direct") + "</h1>";
   if (!s || s.etat !== "ouverte") {
     poser(z, h + '</div><div class="ec-corps"><div class="ec-q"><p class="ec-msg">' + (P.seanceLue ? "Pas de séance en cours pour " : "Ouverture de la séance de ") + esc(libClasse(CLASSE)) + ".</p></div>"
@@ -929,6 +1206,7 @@ function brancherEcran() {
   b("ec-noms", () => reglage("direct.ecranNoms", reglage("direct.ecranNoms") !== "non" ? "non" : "oui"));
   b("ec-juste", () => reglage("direct.ecranJuste", reglage("direct.ecranJuste") !== "non" ? "non" : "oui"));
   const pl = $("plein"); if (pl) pl.onclick = () => { const d = document.documentElement; (d.requestFullscreen || d.webkitRequestFullscreen || (() => { })).call(d); };
+  brancherJeu($("ecran"));
 }
 
 /* ------------------------------------------------------------------ navigation, démarrage */
@@ -983,6 +1261,8 @@ garde($("verrou")).then(async () => {
   if (ECRAN) {
     listes.then(() => rendreTout());
     document.addEventListener("keydown", ev => {
+      /* jeu chrono : Espace, Entrée ou → pour passer à la suite (télécommande de présentation) */
+      if (enJeu() && [" ", "Enter", "ArrowRight", "PageDown"].includes(ev.key)) { const sj = $("jeu-suite"); if (sj) { ev.preventDefault(); sj.click(); } return; }
       const id = { ArrowRight: "an-suiv", ArrowLeft: "an-prec", " ": "an-voir" }[ev.key], b = id && $(id);
       if (b && !b.disabled) { ev.preventDefault(); b.click(); }
     });
