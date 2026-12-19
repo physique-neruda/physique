@@ -1,11 +1,14 @@
 /* accueil.js — page d'entrée de l'espace prof (v62 ; v65.20, 11 décembre 2026 : accueil réorganisé ;
-   v65.23, 14 décembre 2026 : outil « Mot mystère », le jeu projeté de ../jeux/).
+   v65.23, 14 décembre 2026 : outil « Mot mystère », le jeu projeté de ../jeux/ ;
+   v65.38, 18 décembre 2026 : accueil simplifié, charte du site).
    - barre des classes (une classe choisie filtre les documents et devient la « classe active » des outils :
-     elle est passée à leur réglage de classe avant de les ouvrir) ;
+     elle est passée à leur réglage de classe avant de les ouvrir ; sans choix, la classe du cours en cours) ;
    - recherche dans les outils, les documents de l'espace enseignant et les élèves ;
-   - « Aujourd'hui » d'après l'emploi du temps Pronote (../commun/edt.js : fichier du robot GitHub ou import .ics),
-     avec le créneau en cours, les raccourcis vers la classe et les séances pas encore pointées dans le cahier de textes ;
-   - trois rubriques repliables avec leurs logos (En classe, Suivi des élèves, Documents), épinglés et derniers ouverts.
+   - « Maintenant » d'après l'emploi du temps Pronote (../commun/edt.js : fichier du robot GitHub ou import .ics) :
+     le cours en cours (ou le prochain) avec quatre boutons, la journée à droite, les séances pas encore pointées ;
+   - les outils en deux listes (En classe, Suivi des élèves) ; l'étoile met un outil en favori, en tête de sa liste ;
+   - les documents de l'espace enseignant en dossiers, filtrés par la classe active ;
+   - réglages de l'emploi du temps, « Ce que voit qui » et déconnexion derrière le bouton Réglages.
    Rien de nouveau ne va dans la base : préférences de cet appareil seulement (localStorage « prof-… »). */
 import { garde, fermerCode, deconnecterProf, eleves, reglage, esc, auj, FIL_DE, cleEdt, secretRobot, fichierPrive, copier, toast }
   from "./socle.js?v=65.20";
@@ -35,24 +38,21 @@ const I = {
   evaluations: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 2h6v4H9zM9 11h6M9 15h4"/>',
   adm: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
   retires: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c5 0 9 5 9 7a9 9 0 0 1-2.3 3.3M6.3 6.3C4.2 7.7 3 10.6 3 12c0 2 4 7 9 7a9 9 0 0 0 4.2-1"/>',
-  dossier: '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
-  classe: '<path d="M3 5h18v11H3z"/><path d="M8 21h8M12 16v5"/><path d="M7 9l3 3 5-5"/>',
   doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/>',
   anim: '<path d="M3 12c3-8 6-8 9 0s6 8 9 0"/>',
-  eleve: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
   etoile: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>'
 };
 const svg = (n, cls) => '<svg viewBox="0 0 24 24" aria-hidden="true"' + (cls ? ' class="' + cls + '"' : "") + ">" + (I[n] || I.doc) + "</svg>";
 
 // ------------------------------------------------------------------ outils et classes
 const OUTILS = [
-  { id: "seance", rub: "classe", t: "Activités guidées", d: "Visas d'un geste, suivi par poste et par élève", href: "seance.html", ico: "guidee", reg: "guidee-classe" },
-  { id: "direct", rub: "classe", t: "Questions en direct", d: "Questionnaires façon Socrative, écran sans nom", href: "direct.html", ico: "direct", reg: "direct.classe" },
-  { id: "motmystere", rub: "classe", t: "Mot mystère", d: "Jeu des mots du cours à projeter (équipes, version inversée)", href: "../jeux/mot-mystere.html", ico: "jeu" },
-  { id: "comportement", rub: "classe", t: "Comportement", d: "Écarts, points positifs, punitions", href: "comportement.html", ico: "comportement", reg: "comportement-classe" },
+  { id: "direct", rub: "classe", t: "Questions en direct", d: "Questionnaires et jeu chrono, écran sans nom", href: "direct.html", ico: "direct", reg: "direct.classe" },
   { id: "cahier", rub: "classe", t: "Cahier de textes", d: "Séances de l'emploi du temps, texte pour Pronote", href: "../animations/cahier-de-textes.html", ico: "cahier" },
-  { id: "tableau", rub: "suivi", t: "Tableau de bord", d: "Activité sur le site, par classe et par élève", href: "tableau.html", ico: "tableau", reg: "tableau-classe" },
+  { id: "seance", rub: "classe", t: "Activités guidées", d: "Visas d'un geste, suivi par poste et par élève", href: "seance.html", ico: "guidee", reg: "guidee-classe" },
+  { id: "comportement", rub: "classe", t: "Comportement", d: "Écarts, points positifs, punitions", href: "comportement.html", ico: "comportement", reg: "comportement-classe" },
+  { id: "motmystere", rub: "classe", t: "Mot mystère", d: "Jeu des mots du cours à projeter (équipes, version inversée)", href: "../jeux/mot-mystere.html", ico: "jeu" },
   { id: "evaluer", rub: "suivi", t: "Évaluer · U51", d: "Grilles C2, C13, C17, C18 avec les photos", href: "evaluer.html", ico: "evaluer", reg: "evaluer-classe" },
+  { id: "tableau", rub: "suivi", t: "Tableau de bord", d: "Activité sur le site, par classe et par élève", href: "tableau.html", ico: "tableau", reg: "tableau-classe" },
   { id: "fiches", rub: "suivi", t: "Fiches des copies", d: "Importer, relire, publier aux élèves", href: "fiches.html", ico: "fiches" },
   { id: "partages", rub: "suivi", t: "Corrigés partagés", d: "Ouvrir ou fermer, par classe ou par élève", href: "partages.html", ico: "partages", reg: "partages-classe" },
   { id: "codes", rub: "suivi", t: "Codes des corrigés", d: "Code de classe, message Pronote, codes nominatifs", href: "codes.html", ico: "codes", reg: "codes-classe" },
@@ -75,7 +75,7 @@ const LIVRE_FIL = t => /STI2D/i.test(t) ? "1sti2d" : /CRSA/i.test(t) ? "bts-crsa
 
 let CLASSE = reglage("accueil-classe") || "";
 if (CLASSE && !NOM_CLASSE[CLASSE]) CLASSE = "";
-let DOCS = null, ELV = null, KEDT = null, EDTD = null, DOSSIER_OUVERT = reglage("accueil-dossier") || "";
+let DOCS = null, ELV = null, KEDT = null, EDTD = null, DOSSIER_OUVERT = reglage("accueil-dossier") || "", DOCS_TOUT = false;
 
 // ------------------------------------------------------------------ préférences de l'appareil
 function liste(k) { try { const v = JSON.parse(reglage(k) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
@@ -84,21 +84,14 @@ function basculerEpingle(id) {
   const l = epingles(), i = l.indexOf(id);
   if (i >= 0) l.splice(i, 1); else l.push(id);
   reglage("accueil-epingles", JSON.stringify(l.slice(-12)));
-  rendreRubriques(); rendreRaccourcis();
+  rendreRubriques();
 }
-function noterRecent(r) {
-  const l = liste("accueil-recents").filter(x => x.k !== r.k);
-  l.unshift(r);
-  reglage("accueil-recents", JSON.stringify(l.slice(0, 6)));
-}
-const replie = k => reglage("accueil-replie-" + k) === "oui";
 
 // ------------------------------------------------------------------ ouvrir un outil avec la classe active
 function classeActive() { return CLASSE || (enCours() && enCours().classe) || ""; }
 function ouvrirOutil(o, ev) {
   const c = classeActive();
   if (o.reg && c) reglage(o.reg, c);
-  noterRecent({ k: "o:" + o.id, t: o.t });
   if (o.id === "cahier") {
     const s = seanceActive();
     if (s && ev) { ev.preventDefault(); location.href = o.href + "?seance=" + encodeURIComponent(s) + "&date=" + auj(); }
@@ -114,26 +107,30 @@ function seanceActive() {
 
 // ------------------------------------------------------------------ barre des classes
 function rendreClasses() {
-  const n = $("classes");
+  const n = $("classes"), e = enCours();
   n.hidden = false;
-  n.innerHTML = '<span class="ap-lab">Classe :</span>' + [["", "Toutes"]].concat(CLASSES).map(c =>
+  n.innerHTML = [["", "Toutes"]].concat(CLASSES).map(c =>
     '<button type="button" class="ap-chip' + (c[0] === CLASSE ? " on" : "") + '" aria-pressed="' + (c[0] === CLASSE) + '" data-classe="' + c[0] + '">'
-    + esc(c[1]) + "</button>").join("");
+    + esc(c[1]) + "</button>").join("")
+    + (!CLASSE && e && NOM_CLASSE[e.classe] ? '<span class="ap-lab">classe active : <b>' + esc(NOM_CLASSE[e.classe]) + "</b>, d'après l'emploi du temps</span>" : "");
 }
 $("classes").addEventListener("click", e => {
   const b = e.target.closest("button[data-classe]");
   if (!b) return;
-  CLASSE = b.dataset.classe; reglage("accueil-classe", CLASSE);
-  rendreClasses(); rendreAujourdhui(); rendreRubriques();
+  CLASSE = b.dataset.classe; reglage("accueil-classe", CLASSE); DOCS_TOUT = false;
+  rendreClasses(); rendreAujourdhui(); rendreDocuments();
 });
 
 // ------------------------------------------------------------------ emploi du temps
 function maintenant() { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+function coursDuJour() { return EDTD ? EDT.duJour(EDTD.ev, auj()).filter(e => e.type === "cours") : []; }
 function enCours() {
-  if (!EDTD) return null;
   const h = maintenant();
-  const l = EDT.duJour(EDTD.ev, auj()).filter(e => e.type === "cours" && !e.annule && e.debut);
-  return l.find(e => e.debut <= h && h < e.fin) || null;
+  return coursDuJour().find(e => !e.annule && e.debut && e.debut <= h && h < e.fin) || null;
+}
+function prochain() {
+  const h = maintenant();
+  return coursDuJour().find(e => !e.annule && e.debut && e.debut > h) || null;
 }
 /* Pointage du cahier de textes (même appareil : localStorage « neruda.cahier.v1 », écrit par la page du cahier). */
 let POINTAGE = null;
@@ -158,6 +155,7 @@ const JOURS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 function jourLong(iso) { const d = new Date(iso + "T12:00:00"); return ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"][d.getDay()] + " " + d.getDate() + " " + MOIS[d.getMonth()]; }
 function jourCourt(iso) { const d = new Date(iso + "T12:00:00"); return JOURS[d.getDay()] + " " + d.getDate(); }
+const majuscule = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 const hFr = h => h ? h.replace(/^0/, "").replace(":", " h ").replace(/ h 00$/, " h") : "";
 function heureLu(iso) { const d = new Date(iso); return isNaN(d) ? "" : jourCourt(d.toISOString().slice(0, 10)) + " à " + d.getHours() + " h " + String(d.getMinutes()).padStart(2, "0"); }
 
@@ -167,142 +165,140 @@ async function chargerEdt(forcer) {
   catch (e) { console.warn(e); EDTD = null; }
 }
 
+// ------------------------------------------------------------------ « Maintenant »
 function rendreAujourdhui() {
-  const z = $("aujourdhui"), a = auj();
-  let gauche = '<div class="ap-tete">' + '<span class="ap-ico su">' + svg("edt") + "</span><div><h2>Aujourd'hui · " + esc(jourLong(a)) + "</h2>";
-  if (!EDTD || !EDTD.ev.length) {
-    gauche += '<p class="ap-sous">Emploi du temps Pronote pas encore relié.</p></div></div>'
-      + '<p class="aide">Il arrive tout seul quand le robot GitHub est réglé, ou en important le fichier .ics de Pronote : '
-      + '<button type="button" class="lien" data-action="reglages">réglages de l\'emploi du temps</button>.</p>';
+  const z = $("aujourdhui"), a = auj(), h = maintenant();
+  const e = enCours(), p = e ? null : prochain(), f = e || p, c = classeActive();
+  // à gauche : le cours en cours (ou le prochain) et ses boutons
+  let sur;
+  if (e) sur = '<p class="mt-sur en"><span class="pt" aria-hidden="true"></span>En cours · ' + esc(hFr(e.debut) + " – " + hFr(e.fin)) + (e.salle ? " · salle " + esc(e.salle) : "") + "</p>";
+  else if (p) sur = '<p class="mt-sur">Prochain cours · ' + esc(hFr(p.debut) + " – " + hFr(p.fin)) + (p.salle ? " · salle " + esc(p.salle) : "") + "</p>";
+  else sur = '<p class="mt-sur">' + esc(majuscule(jourLong(a))) + "</p>";
+  let titre, sous = "";
+  if (f) {
+    titre = esc(EDT.etiquette(f));
+    if (CLASSE && f.classe !== CLASSE) sous = "Classe choisie : " + esc(NOM_CLASSE[CLASSE]);
+    else if (f.etat === "salle") sous = "Salle changée";
+    else if (f.etat === "deplace") sous = "Cours déplacé";
   } else {
-    const lus = Object.values(EDTD.sources).filter(s => s && s.ok).map(s => s.lu).sort();
-    gauche += '<p class="ap-sous">Pronote, lu ' + esc(heureLu(lus[lus.length - 1] || "")) + (Object.values(EDTD.sources).some(s => s && s.echec) ? " · une lecture a échoué depuis" : "") + "</p></div></div>";
-    const l = EDT.duJour(EDTD.ev, a), h = maintenant(), cours = l.filter(e => e.type === "cours");
-    const infos = l.filter(e => e.type !== "cours");
-    if (infos.length) gauche += '<p class="ap-info">' + infos.map(e => esc(e.titre + (e.debut ? " · " + hFr(e.debut) : ""))).join("<br>") + "</p>";
-    if (!cours.length) gauche += '<p class="vide">Pas de cours aujourd\'hui.</p>';
-    cours.forEach(e => {
-      const en = !e.annule && e.debut <= h && h < e.fin, fini = e.fin <= h;
-      let st = "", cl = "";
-      if (e.annule) { st = e.etat === "absente" ? "classe absente" : e.etat === "reporte" ? "reporté" : "annulé"; cl = " annule"; }
-      else if (en) { st = "en cours"; cl = " en"; }
-      else if (fini && e.seance) st = pointee(e.seance, a) ? "pointée" : "à pointer";
-      else st = "à venir";
-      const stc = st === "pointée" ? "ok" : st === "à pointer" ? "ap" : st === "en cours" ? "en" : "";
-      const href = e.seance ? "../animations/cahier-de-textes.html?seance=" + encodeURIComponent(e.seance) + "&date=" + a : "";
-      gauche += (href ? '<a class="ap-creneau' + cl + '" href="' + href + '" data-recent="Cahier · ' + esc(EDT.etiquette(e)) + '">' : '<div class="ap-creneau' + cl + '">')
-        + '<span class="h">' + esc(hFr(e.debut)) + "<br>" + esc(hFr(e.fin)) + '</span><span class="c"><b>' + esc(EDT.etiquette(e)) + "</b>"
-        + (e.salle ? ' <span class="s">· ' + esc(e.salle) + "</span>" : "") + (e.etat === "salle" ? ' <span class="s">(salle changée)</span>' : "")
-        + (e.etat === "deplace" ? ' <span class="s">(cours déplacé)</span>' : "") + '</span><span class="st ' + stc + '">' + esc(st) + "</span>"
-        + (href ? "</a>" : "</div>");
-    });
+    titre = c ? esc(NOM_CLASSE[c]) : "Pas d'autre cours aujourd'hui";
+    sous = c ? "Classe choisie dans la barre du haut" : "Choisir une classe dans la barre du haut pour l'ouvrir dans les outils.";
   }
-  // la classe active et ses raccourcis
-  const c = classeActive(), e = enCours();
-  let droite = '<p class="ap-sous">Classe active</p><h3>' + (c ? esc(NOM_CLASSE[c]) + (!CLASSE && e ? " <small>d'après l'emploi du temps</small>" : "") : "Aucune")
-    + "</h3>";
-  if (!c) droite += '<p class="aide">Choisir une classe dans la barre du haut, ou attendre le prochain cours de l\'emploi du temps.</p>';
   const s = seanceActive();
-  droite += '<div class="ap-actions">'
-    + '<a class="ap-btn fort" href="../animations/cahier-de-textes.html' + (s ? "?seance=" + encodeURIComponent(s) + "&date=" + a : "") + '" data-outil="cahier">'
+  let gauche = sur + "<h2>" + titre + "</h2>" + (sous ? '<p class="mt-sous">' + sous + "</p>" : "")
+    + '<div class="mt-actions">'
+    + '<a class="mt-btn fort" href="../animations/cahier-de-textes.html' + (s ? "?seance=" + encodeURIComponent(s) + "&date=" + a : "") + '" data-outil="cahier">'
     + svg("cahier") + (s ? "Pointer la séance" : "Cahier de textes") + "</a>"
-    + '<a class="ap-btn" href="direct.html" data-outil="direct">' + svg("direct") + "Questions en direct</a>"
-    + '<a class="ap-btn" href="comportement.html" data-outil="comportement">' + svg("comportement") + "Comportement</a>"
-    + (c ? '<button type="button" class="ap-btn" data-action="docs-classe">' + svg("dossier") + "Documents de la classe</button>"
-      : '<a class="ap-btn" href="evaluer.html" data-outil="evaluer">' + svg("evaluer") + "Évaluer</a>")
+    + '<a class="mt-btn" href="direct.html" data-outil="direct">' + svg("direct") + "Questions en direct</a>"
+    + '<a class="mt-btn" href="comportement.html" data-outil="comportement">' + svg("comportement") + "Comportement</a>"
+    + '<a class="mt-btn" href="seance.html" data-outil="seance">' + svg("guidee") + "Activités guidées</a>"
     + "</div>";
   const ap = aPointer();
-  if (ap.length) droite += '<p class="ap-alerte">' + ap.length + (ap.length > 1 ? " séances de la semaine pas encore pointées" : " séance de la semaine pas encore pointée")
-    + " dans le cahier de textes (sur cet appareil) : " + ap.slice(0, 4).map(x => '<a href="../animations/cahier-de-textes.html?seance=' + encodeURIComponent(x.seance)
+  if (ap.length) gauche += '<p class="ap-alerte"><b>' + ap.length + (ap.length > 1 ? " séances à pointer" : " séance à pointer") + "</b> cette semaine : "
+    + ap.slice(0, 4).map(x => '<a href="../animations/cahier-de-textes.html?seance=' + encodeURIComponent(x.seance)
       + "&date=" + x.jour + '">' + esc(jourCourt(x.jour) + " · " + EDT.etiquette(x)) + "</a>").join(", ") + (ap.length > 4 ? "…" : "") + ".</p>";
-  z.innerHTML = '<div class="ap-gauche">' + gauche + '</div><div class="ap-droite">' + droite + "</div>";
+  // à droite : la journée
+  let droite = "<h3>" + esc(majuscule(jourLong(a))) + "</h3>";
+  if (!EDTD || !EDTD.ev.length) {
+    droite += '<p class="aide">Emploi du temps Pronote pas encore relié : il arrive tout seul quand le robot GitHub est réglé, ou en important le fichier .ics de Pronote '
+      + '(<button type="button" class="lien" data-action="reglages-edt">réglages</button>).</p>';
+  } else {
+    const l = EDT.duJour(EDTD.ev, a), cours = l.filter(x => x.type === "cours"), infos = l.filter(x => x.type !== "cours");
+    if (infos.length) droite += '<p class="ap-info">' + infos.map(x => esc(x.titre + (x.debut ? " · " + hFr(x.debut) : ""))).join("<br>") + "</p>";
+    if (!cours.length) droite += '<p class="vide">Pas de cours aujourd\'hui.</p>';
+    cours.forEach(x => {
+      const en = !x.annule && x.debut <= h && h < x.fin, fini = x.fin <= h;
+      let st = "", cl = "";
+      if (x.annule) { st = x.etat === "absente" ? "classe absente" : x.etat === "reporte" ? "reporté" : "annulé"; cl = " annule"; }
+      else if (en) { st = "en cours"; cl = " en"; }
+      else if (fini && x.seance) st = pointee(x.seance, a) ? "pointée" : "à pointer";
+      else st = "à venir";
+      const stc = st === "pointée" ? "ok" : st === "à pointer" ? "ap" : st === "en cours" ? "en" : "";
+      const href = x.seance ? "../animations/cahier-de-textes.html?seance=" + encodeURIComponent(x.seance) + "&date=" + a : "";
+      droite += (href ? '<a class="ap-creneau' + cl + '" href="' + href + '">' : '<div class="ap-creneau' + cl + '">')
+        + '<span class="h">' + esc(hFr(x.debut) + " – " + hFr(x.fin)) + '</span><span class="c"><b>' + esc(EDT.etiquette(x)) + "</b>"
+        + (x.salle ? ' <span class="s">· ' + esc(x.salle) + "</span>" : "") + (x.etat === "salle" ? ' <span class="s">(salle changée)</span>' : "")
+        + (x.etat === "deplace" ? ' <span class="s">(déplacé)</span>' : "") + '</span><span class="st ' + stc + '">' + esc(st) + "</span>"
+        + (href ? "</a>" : "</div>");
+    });
+    const lus = Object.values(EDTD.sources).filter(x => x && x.ok).map(x => x.lu).sort();
+    droite += '<p class="ap-sous">Pronote, lu ' + esc(heureLu(lus[lus.length - 1] || "")) + (Object.values(EDTD.sources).some(x => x && x.echec) ? " · une lecture a échoué depuis" : "") + "</p>";
+  }
+  z.innerHTML = '<div class="mt-gauche">' + gauche + '</div><div class="mt-droite">' + droite + "</div>";
 }
 
-// ------------------------------------------------------------------ rubriques
-function tuile(o) {
-  const ep = epingles().includes("o:" + o.id);
-  return '<div class="ap-tuile"><a href="' + esc(o.href) + '" data-outil="' + o.id + '"><span class="ap-ico ' + (o.rub === "classe" ? "ec" : "su") + '">'
-    + svg(o.ico) + "</span><span><b>" + esc(o.t) + '</b><span class="d">' + esc(o.d) + "</span></span></a>"
-    + '<button type="button" class="ap-epingle' + (ep ? " on" : "") + '" data-epingle="o:' + o.id + '" aria-pressed="' + ep + '" aria-label="'
-    + (ep ? "Désépingler " : "Épingler ") + esc(o.t) + '">' + svg("etoile") + "</button></div>";
+// ------------------------------------------------------------------ outils
+function ligneOutil(o, ep) {
+  const on = ep.includes("o:" + o.id);
+  return '<div class="ap-ligne"><a href="' + esc(o.href) + '" data-outil="' + o.id + '"><span class="ap-ico ' + (o.rub === "classe" ? "ec" : "su") + '">'
+    + svg(o.ico) + "</span><span class=\"t\"><b>" + esc(o.t) + '</b><span class="d">' + esc(o.d) + "</span></span></a>"
+    + '<button type="button" class="ap-epingle' + (on ? " on" : "") + '" data-epingle="o:' + o.id + '" aria-pressed="' + on + '" aria-label="'
+    + (on ? "Retirer des favoris : " : "Mettre en favori : ") + esc(o.t) + '" title="' + (on ? "Favori : en tête de la liste" : "Mettre en favori (en tête de la liste)") + '">' + svg("etoile") + "</button></div>";
 }
-function rubrique(id, ico, cls, titre, sous, corps) {
-  const r = replie(id);
-  return '<section class="ap-rub"><button type="button" class="ap-rub-tete" data-rub="' + id + '" aria-expanded="' + !r + '"><span class="ap-ico ' + cls + '">'
-    + svg(ico) + '</span><span class="t"><b>' + esc(titre) + '</b><span class="d">' + esc(sous) + '</span></span><span class="fl" aria-hidden="true">'
-    + (r ? "▸" : "▾") + "</span></button>" + (r ? "" : corps) + "</section>";
+function listeOutils(rub, titre) {
+  const ep = epingles();
+  const l = OUTILS.filter(o => o.rub === rub);
+  const tri = l.filter(o => ep.includes("o:" + o.id)).concat(l.filter(o => !ep.includes("o:" + o.id)));
+  return '<div class="ap-carte ' + (rub === "classe" ? "ec" : "su") + '"><h2>' + esc(titre) + "</h2>" + tri.map(o => ligneOutil(o, ep)).join("") + "</div>";
 }
+function rendreRubriques() {
+  $("rubriques").innerHTML = listeOutils("classe", "En classe") + listeOutils("suivi", "Suivi des élèves");
+}
+$("rubriques").addEventListener("click", e => {
+  const p = e.target.closest("[data-epingle]");
+  if (p) basculerEpingle(p.dataset.epingle);
+});
+
+// ------------------------------------------------------------------ documents
+function classeDocs() { return DOCS_TOUT ? "" : classeActive(); }
 function docsFiltres() {
   if (!DOCS) return null;
-  const fil = CLASSE ? FIL_DE[CLASSE] : "";
+  const c = classeDocs(), fil = c ? FIL_DE[c] : "";
   return DOCS.filter(d => d.type !== "donnees" && (!fil || d.fil === fil || (d.fil === "livres" && LIVRE_FIL(d.titre) === fil)));
 }
 function rendreDocuments() {
-  const l = docsFiltres();
-  if (!l) return '<p class="vide">Déchiffrement de la liste des documents…</p>';
+  const z = $("documents"), l = docsFiltres(), c = classeDocs();
+  let h = '<div class="ap-doc-tete"><h2>Documents · ' + (c ? esc(NOM_CLASSE[c]) : "toutes les classes") + "</h2>"
+    + (c ? '<button type="button" class="lien" data-action="docs-tout">toutes les classes</button>'
+      : (classeActive() ? '<button type="button" class="lien" data-action="docs-classe">seulement ' + esc(NOM_CLASSE[classeActive()]) + "</button>" : "")) + "</div>";
+  if (!l) { z.innerHTML = h + '<p class="vide">Déchiffrement de la liste des documents…</p>'; return; }
   const par = {};
   l.forEach(d => { const k = d.dossier || "retires"; (par[k] = par[k] || []).push(d); });
-  let h = '<div class="ap-grille">';
+  h += '<div class="ap-dossiers">';
   DOSSIERS.forEach(D => {
     const n = (par[D[0]] || []).length;
     if (!n) return;
-    h += '<div class="ap-tuile"><button type="button" class="ap-dossier' + (DOSSIER_OUVERT === D[0] ? " on" : "") + '" data-dossier="' + D[0] + '" aria-expanded="'
-      + (DOSSIER_OUVERT === D[0]) + '"><span class="ap-ico dc">' + svg(D[0]) + "</span><span><b>" + esc(D[1]) + '</b><span class="d"><span class="n">' + n + "</span> "
-      + esc(D[2]) + "</span></span></button></div>";
+    h += '<button type="button" class="ap-dossier' + (DOSSIER_OUVERT === D[0] ? " on" : "") + '" data-dossier="' + D[0] + '" aria-expanded="'
+      + (DOSSIER_OUVERT === D[0]) + '" title="' + esc(D[2]) + '">' + svg(D[0]) + "<span>" + esc(D[1]) + '</span><span class="n">' + n + "</span></button>";
   });
   h += "</div>";
   const docs = par[DOSSIER_OUVERT];
-  if (docs) {
-    const D = DOSSIERS.find(x => x[0] === DOSSIER_OUVERT);
-    h += '<div class="ap-liste" id="liste-docs"><h3>' + esc(D[1]) + (CLASSE ? " · " + esc(NOM_CLASSE[CLASSE]) : "") + "</h3>";
+  if (!l.length) h += '<p class="vide">Aucun document pour cette classe.</p>';
+  else if (!docs) h += '<p class="aide">Choisir un dossier.</p>';
+  else {
+    h += '<div class="ap-liste" id="liste-docs">';
     let fil = null, ch = null;
-    docs.forEach(d => {
-      if (d.fil !== fil && d.fil !== "livres") { if (fil !== null) h += "</details>"; fil = d.fil; ch = null; h += '<details' + (CLASSE ? " open" : "") + '><summary>' + esc(NOM_FIL[d.fil] || d.fil) + "</summary>"; }
+    docs.forEach(d => {                       // une classe choisie : directement les chapitres ; sinon un repli par filière
+      if (!c && d.fil !== fil && d.fil !== "livres") { if (fil !== null) h += "</details>"; fil = d.fil; ch = null; h += "<details><summary>" + esc(NOM_FIL[d.fil] || d.fil) + "</summary>"; }
       if (d.fil !== "livres" && d.ch !== ch) { ch = d.ch; h += "<h4>" + esc(d.chapitre) + "</h4>"; }
       h += lienDoc(d);
     });
     if (fil !== null) h += "</details>";
     h += "</div>";
   }
-  return h;
+  z.innerHTML = h;
 }
+$("documents").addEventListener("click", e => {
+  const d = e.target.closest("[data-dossier]");
+  if (!d) return;
+  DOSSIER_OUVERT = DOSSIER_OUVERT === d.dataset.dossier ? "" : d.dataset.dossier; reglage("accueil-dossier", DOSSIER_OUVERT); rendreDocuments();
+  const l = $("liste-docs"); if (l) l.scrollIntoView({ block: "nearest", behavior: "smooth" });
+});
 function lienDoc(d) {
-  if (d.type === "lien") return '<a class="ap-doc" href="../' + esc(d.url) + '" target="_blank" rel="noopener" data-recent="' + esc(d.titre) + '">' + svg("anim") + "<span>" + esc(d.titre) + "</span></a>";
+  if (d.type === "lien") return '<a class="ap-doc" href="../' + esc(d.url) + '" target="_blank" rel="noopener">' + svg("anim") + "<span>" + esc(d.titre) + "</span></a>";
   return '<a class="ap-doc" href="#" data-doc="' + esc(d.id) + '">' + svg("doc") + "<span>" + esc(d.titre) + '</span><small>' + taille(d.taille) + "</small></a>";
 }
 const taille = n => !n ? "" : n > 1e6 ? (n / 1e6).toFixed(1).replace(".", ",") + " Mo" : Math.round(n / 1e3) + " ko";
-function rendreRubriques() {
-  $("rubriques").innerHTML =
-    rubrique("classe", "classe", "ec", "En classe", "Pendant la séance", '<div class="ap-grille">' + OUTILS.filter(o => o.rub === "classe").map(tuile).join("") + "</div>")
-    + rubrique("suivi", "tableau", "su", "Suivi des élèves", "Évaluer, publier, ouvrir les corrigés", '<div class="ap-grille">' + OUTILS.filter(o => o.rub === "suivi").map(tuile).join("") + "</div>")
-    + rubrique("docs", "dossier", "dc", "Documents", CLASSE ? "Seulement " + NOM_CLASSE[CLASSE] : "Toutes les classes", rendreDocuments());
-}
-$("rubriques").addEventListener("click", e => {
-  const t = e.target;
-  const r = t.closest("[data-rub]");
-  if (r) { const k = r.dataset.rub; reglage("accueil-replie-" + k, replie(k) ? "non" : "oui"); rendreRubriques(); return; }
-  const p = t.closest("[data-epingle]");
-  if (p) { basculerEpingle(p.dataset.epingle); return; }
-  const d = t.closest("[data-dossier]");
-  if (d) { DOSSIER_OUVERT = DOSSIER_OUVERT === d.dataset.dossier ? "" : d.dataset.dossier; reglage("accueil-dossier", DOSSIER_OUVERT); rendreRubriques();
-    const l = $("liste-docs"); if (l) l.scrollIntoView({ block: "nearest", behavior: "smooth" }); return; }
-});
-
-// ------------------------------------------------------------------ épinglés et derniers ouverts
-function rendreRaccourcis() {
-  const ep = epingles(), rc = liste("accueil-recents");
-  if (!ep.length && !rc.length) { $("raccourcis").innerHTML = '<span class="ap-lab">Astuce : l\'étoile d\'un outil l\'épingle ici.</span>'; return; }
-  let h = "";
-  if (ep.length) h += '<span class="ap-lab">Épinglés</span>' + ep.map(k => {
-    const o = OUTILS.find(x => "o:" + x.id === k); return o ? '<a class="ap-pastille" href="' + esc(o.href) + '" data-outil="' + o.id + '">★ ' + esc(o.t) + "</a>" : "";
-  }).join("");
-  if (rc.length) h += '<span class="ap-lab">Derniers ouverts</span>' + rc.map(r => {
-    if (r.k.startsWith("o:")) { const o = OUTILS.find(x => "o:" + x.id === r.k); return o ? '<a class="ap-pastille" href="' + esc(o.href) + '" data-outil="' + o.id + '">' + esc(o.t) + "</a>" : ""; }
-    if (r.k.startsWith("d:")) return '<a class="ap-pastille" href="#" data-doc="' + esc(r.k.slice(2)) + '">' + esc(r.t) + "</a>";
-    return "";
-  }).join("");
-  $("raccourcis").innerHTML = h;
-}
 
 // ------------------------------------------------------------------ recherche
 const norm = t => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
@@ -346,7 +342,6 @@ async function ouvrirDoc(id, lien) {
   const w = pdf && !android ? window.open("", "_blank") : null;
   if (w) { try { w.document.write('<p style="font:16px sans-serif;padding:20px">Ouverture du document…</p>'); } catch (e) { } }
   if (lien) lien.classList.add("attente");
-  noterRecent({ k: "d:" + id, t: (d.ch ? d.ch.replace(/^ch0?/, "ch") + " · " : "") + d.titre.slice(0, 50) });
   try {
     const clair = await fichierPrive("../prive/" + d.id + ".enc", "prive/" + d.id, d.cle);
     const url = URL.createObjectURL(new Blob([clair], { type: pdf ? "application/pdf" : "application/octet-stream" }));
@@ -358,8 +353,16 @@ async function ouvrirDoc(id, lien) {
     toast(e && e.message === "absent" ? "Ce document est introuvable sur le site." : "Le document n'a pas pu être déchiffré.");
   }
   if (lien) lien.classList.remove("attente");
-  rendreRaccourcis();
 }
+
+// ------------------------------------------------------------------ réglages (derrière le bouton du haut)
+function montrerReglages(ouvrir, edt) {
+  const z = $("reglages"), b = $("ouvrir-reglages");
+  z.hidden = !ouvrir; b.setAttribute("aria-expanded", String(ouvrir)); b.classList.toggle("on", ouvrir);
+  if (ouvrir) { if (edt) $("reglages-edt").open = true; z.scrollIntoView({ behavior: "smooth", block: "start" }); }
+}
+$("ouvrir-reglages").onclick = () => montrerReglages($("reglages").hidden);
+$("fermer-reglages").onclick = () => montrerReglages(false);
 
 // ------------------------------------------------------------------ clics communs
 document.addEventListener("click", e => {
@@ -370,16 +373,12 @@ document.addEventListener("click", e => {
   if (d) { e.preventDefault(); ouvrirDoc(d.dataset.doc, d); return; }
   const el = t.closest("a[data-eleve-classe]");
   if (el) { if (el.dataset.eleveClasse) reglage("tableau-classe", el.dataset.eleveClasse); return; }
-  const r = t.closest("a[data-recent]");
-  if (r) { noterRecent({ k: "c:" + r.dataset.recent, t: r.dataset.recent }); return; }
   const a = t.closest("[data-action]");
   if (!a) return;
-  if (a.dataset.action === "reglages") { const s = $("reglages-edt"); s.open = true; s.scrollIntoView({ behavior: "smooth" }); }
-  if (a.dataset.action === "docs-classe") {
-    if (!CLASSE) { CLASSE = classeActive(); reglage("accueil-classe", CLASSE); rendreClasses(); }
-    reglage("accueil-replie-docs", "non"); rendreAujourdhui(); rendreRubriques();
-    const s = document.querySelector('[data-rub="docs"]'); if (s) s.scrollIntoView({ behavior: "smooth" });
-  }
+  if (a.dataset.action === "reglages") montrerReglages(true);
+  if (a.dataset.action === "reglages-edt") montrerReglages(true, true);
+  if (a.dataset.action === "docs-tout") { DOCS_TOUT = true; rendreDocuments(); }
+  if (a.dataset.action === "docs-classe") { DOCS_TOUT = false; rendreDocuments(); }
 });
 
 // ------------------------------------------------------------------ réglages de l'emploi du temps
@@ -427,25 +426,26 @@ $("fichier-ics").addEventListener("change", async e => {
   } catch (x) { toast(x && x.message ? x.message : "Fichier illisible."); }
 });
 
-function rendreTout() { POINTAGE = null; rendreAujourdhui(); rendreRaccourcis(); rendreRubriques(); rendreReglages(); construireIndex(); chercher(); }
+function rendreTout() { POINTAGE = null; rendreClasses(); rendreAujourdhui(); rendreRubriques(); rendreDocuments(); rendreReglages(); construireIndex(); chercher(); }
 
 // ------------------------------------------------------------------ démarrage
 const zone = $("verrou");
 $("etat").textContent = "Accès réservé";
 garde(zone).then(async () => {
-  $("outils").hidden = false; $("zone-recherche").hidden = false;
-  rendreClasses(); rendreRaccourcis(); rendreRubriques(); rendreAujourdhui(); rendreReglages(); construireIndex();
-  await chargerEdt(false); rendreAujourdhui(); rendreReglages();
+  $("outils").hidden = false; $("zone-recherche").hidden = false; $("ouvrir-reglages").hidden = false;
+  rendreClasses(); rendreRubriques(); rendreAujourdhui(); rendreDocuments(); rendreReglages(); construireIndex();
+  await chargerEdt(false); rendreClasses(); rendreAujourdhui(); rendreDocuments(); rendreReglages();
   try {
     ELV = await eleves();
-    $("etat").textContent = ELV.eleves.length + " élèves déchiffrés · " + ELV.source;
+    $("etat").textContent = ELV.eleves.length + " élèves déchiffrés";
+    $("etat").title = ELV.source || "";
   } catch (e) { $("etat").textContent = "Liste des élèves illisible"; }
   try {
     const t = new TextDecoder().decode(await fichierPrive("../prive/index.enc", "prive/index", "prive"));
     DOCS = JSON.parse(t);
   } catch (e) { DOCS = []; toast("La liste des documents n'a pas pu être déchiffrée."); }
-  rendreRubriques(); construireIndex(); chercher();
-  setInterval(() => { POINTAGE = null; rendreAujourdhui(); }, 60000);        // le créneau en cours avance avec l'heure
+  rendreDocuments(); construireIndex(); chercher();
+  setInterval(() => { POINTAGE = null; rendreClasses(); rendreAujourdhui(); }, 60000);        // le créneau en cours avance avec l'heure
 });
 $("fermer-code").onclick = () => { fermerCode(); };
 $("sortir").onclick = () => { deconnecterProf(); };

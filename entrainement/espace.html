@@ -18,6 +18,9 @@
   (commun/qrcode.js, commun/pdfcode.js ; rien ne part sur le réseau).
   v65.31 (16/12/2026) : « Badges des activités guidées » — un badge par visa obtenu et un pour l'activité terminée,
   écrits par la page de l'activité dans le compte (clé neruda.badges.<uid>.<filière>.<activité>, voir srs.js).
+  v65.38 (18/12/2026) : page simplifiée — « Bonjour Prénom », trois chiffres (cartes à revoir, travail à faire, dernière
+  note) et quatre onglets : Semaine (cahier de textes), Résultats (évaluations, badges), S'entraîner (cartes,
+  questionnaires, simulations, Mot mystère), Plus (compte, codes d'accès, code de sauvegarde). Mêmes blocs qu'avant.
 -->
 <link rel="stylesheet" href="../commun/theme.css?v=64">
 <link rel="stylesheet" href="../commun/fiche.css?v=64">
@@ -120,6 +123,26 @@ textarea{width:100%;min-height:5.5em;font:inherit;font-size:.86rem;padding:10px 
 .acces .etat-acces{min-height:1.2em}
 .acces .etat-acces:empty{min-height:0;margin:0}
 .acces .etat-acces a{color:var(--signal);font-weight:600}
+/* v65.38 : bonjour, trois chiffres et quatre onglets (Semaine, Résultats, S'entraîner, Plus) */
+.salut{margin:20px 0 14px}
+.salut h1{margin:0}
+.cles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 14px}
+.cle-chiffre{background:var(--surface);border:1px solid var(--trait);border-radius:14px;padding:10px 12px;text-decoration:none;color:var(--ardoise);
+  font-size:.82rem;line-height:1.25;min-height:44px}
+.cle-chiffre:hover{border-color:var(--trait-fort)}
+.cle-chiffre b{display:block;font-size:1.55rem;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums}
+.cle-chiffre b.orange{color:var(--orange)}.cle-chiffre b.bleu{color:var(--signal)}.cle-chiffre b.vert{color:var(--vert)}
+.onglets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px;border-radius:12px;background:var(--trait);
+  position:sticky;top:60px;z-index:5;margin:0 0 4px}
+.onglets button{font:inherit;font-size:.9rem;font-weight:500;min-height:42px;border:0;border-radius:9px;background:transparent;color:var(--encre);cursor:pointer;padding:0 2px}
+.onglets button[aria-selected="true"]{background:var(--surface);font-weight:700;box-shadow:0 1px 2px rgba(21,37,58,.18)}
+.panneau .repli{margin:18px 4px}
+.bloc-jeu{display:flex;align-items:center;gap:12px;background:var(--signal);color:#fff;border-radius:16px;padding:14px 16px;margin:16px 0;text-decoration:none}
+.bloc-jeu b{display:block;font-size:1.05rem}.bloc-jeu span span{display:block;font-size:.88rem;opacity:.92}
+.bloc-jeu svg{width:22px;height:22px;flex:none;margin-left:auto}
+:root[data-theme="dark"] .bloc-jeu{color:#0B1620}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .bloc-jeu{color:#0B1620}}
+#lien-compte[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -130,30 +153,51 @@ textarea{width:100%;min-height:5.5em;font:inherit;font-size:.86rem;padding:10px 
         <path d="M4 14C7.5 4 10.5 4 14 14s6.5 10 10 0" fill="none" stroke="var(--signal)" stroke-width="2.4" stroke-linecap="round"/></svg>
       <span>Physique appliquée</span>
     </a>
+    <a class="espace" id="lien-compte" href="#plus" hidden><span class="pastille" id="initiale" aria-hidden="true"></span><span class="lib">Mon compte</span></a>
   </div>
 </header>
 <main class="page-espace">
-  <a class="retour" href="../index.html"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Accueil</a>
-  <h1>Mon espace</h1>
-  <p class="chapeau">Ton compte, le cahier de textes de ta classe, tes cartes, tes questionnaires, tes simulations et tes évaluations.</p>
-  <section class="bloc" id="compte" aria-live="polite"><h2>Compte</h2><p class="vide">Chargement de la connexion…</p></section>
+  <div class="salut">
+    <h1 id="salut-titre">Mon espace</h1>
+    <p class="chapeau" id="salut-sous">Le cahier de textes de ta classe, tes résultats et ton entraînement.</p>
+  </div>
+  <div id="zone-connexion"><section class="bloc" id="compte" aria-live="polite"><h2>Compte</h2><p class="vide">Chargement de la connexion…</p></section></div>
   <div id="contenu" hidden>
-    <section class="bloc" id="cahier" hidden><h2>Cahier de textes</h2><div id="cahier-corps"><p class="vide">Lecture…</p></div></section>
+    <div class="cles" aria-label="En bref">
+      <a class="cle-chiffre" href="#entrainement" data-onglet="entrainement"><b class="orange" id="n-cartes">…</b><span id="l-cartes">cartes à revoir</span></a>
+      <a class="cle-chiffre" href="#semaine" data-onglet="semaine"><b class="bleu" id="n-afaire">…</b><span id="l-afaire">travaux à faire</span></a>
+      <a class="cle-chiffre" href="#resultats" data-onglet="resultats"><b class="vert" id="n-note">…</b><span id="l-note">dernière note</span></a>
+    </div>
+    <div class="onglets" role="tablist" aria-label="Rubriques de Mon espace">
+      <button type="button" role="tab" id="o-semaine" aria-controls="semaine" data-onglet="semaine">Semaine</button>
+      <button type="button" role="tab" id="o-resultats" aria-controls="resultats" data-onglet="resultats">Résultats</button>
+      <button type="button" role="tab" id="o-entrainement" aria-controls="entrainement" data-onglet="entrainement">S'entraîner</button>
+      <button type="button" role="tab" id="o-plus" aria-controls="plus" data-onglet="plus">Plus</button>
+    </div>
+    <div class="panneau" id="semaine" role="tabpanel" aria-labelledby="o-semaine">
+      <section class="bloc" id="cahier" hidden><h2>Cahier de textes</h2><div id="cahier-corps"><p class="vide">Lecture…</p></div></section>
+      <p class="vide repli">Rien de publié par ton professeur pour l'instant. Le travail à faire et les séances arrivent ici dès que tu es connecté avec ton compte.</p>
+    </div>
+    <div class="panneau" id="resultats" role="tabpanel" aria-labelledby="o-resultats" hidden>
+      <section class="bloc" id="evaluations" hidden><h2>Mes évaluations</h2><div id="evaluations-corps"><p class="vide">Lecture…</p></div></section>
+      <section class="bloc" id="badges" hidden><h2>Badges des activités guidées</h2><div id="badges-corps"></div></section>
+      <p class="vide repli">Tes évaluations et tes badges des activités guidées arrivent ici quand le professeur les publie (avec ton compte).</p>
+    </div>
+    <div class="panneau" id="entrainement" role="tabpanel" aria-labelledby="o-entrainement" hidden>
+      <section class="bloc" id="cartes"><h2>Cartes de révision</h2><div id="cartes-corps"><p class="vide">Lecture…</p></div></section>
+      <section class="bloc" id="qcm"><h2>Questionnaires</h2><div id="qcm-corps"><p class="vide">Lecture…</p></div></section>
+      <section class="bloc" id="simulations"><h2>Simulations</h2><div id="simulations-corps"><p class="vide">Lecture…</p></div></section>
+      <a class="bloc-jeu" id="jeux" href="../jeux/mot-mystere-solo.html"><span><b>Jouer à Mot mystère</b>
+        <span>Les mots du cours à partir d'indices, seul ou à deux sur le même téléphone.</span></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    </div>
+    <div class="panneau" id="plus" role="tabpanel" aria-labelledby="o-plus" hidden>
     <section class="bloc" id="externes" hidden><h2>Mes codes d'accès</h2><div id="externes-corps"></div>
       <p class="aide">Codes personnels donnés par ton professeur pour d'autres sites. Ils sont gardés avec ton compte
       jusqu'au 31 août et toi seul peux les lire ; la fiche PDF se fabrique ici même, sur ton appareil.</p></section>
-    <section class="bloc" id="evaluations" hidden><h2>Mes évaluations</h2><div id="evaluations-corps"><p class="vide">Lecture…</p></div></section>
-    <section class="bloc" id="cartes"><h2>Cartes de révision</h2><div id="cartes-corps"><p class="vide">Lecture…</p></div></section>
-    <section class="bloc" id="qcm"><h2>Questionnaires</h2><div id="qcm-corps"><p class="vide">Lecture…</p></div></section>
-    <section class="bloc" id="badges" hidden><h2>Badges des activités guidées</h2><div id="badges-corps"></div></section>
-    <section class="bloc" id="simulations"><h2>Simulations</h2><div id="simulations-corps"><p class="vide">Lecture…</p></div></section>
-    <section class="bloc" id="jeux"><h2>Jeux</h2>
-      <p class="vide">Mot mystère : retrouver les mots du cours à partir d'indices, seul (« Qui suis-je ? ») ou à deux
-      sur un même téléphone. Les records restent sur cet appareil.</p>
-      <div class="actions"><a class="bouton" href="../jeux/mot-mystere-solo.html">Jouer à Mot mystère</a></div></section>
     <section class="bloc" id="sauvegarde">
-      <h2>Code de sauvegarde</h2>
-      <p class="vide">Pour transporter ton avancement sans compte : copie ce code sur l'ancien appareil, colle-le sur le
+      <h2>Changer d'appareil sans compte</h2>
+      <p class="vide">Le code de sauvegarde transporte ton avancement : copie-le sur l'ancien appareil, colle-le sur le
       nouveau. Il contient seulement ton avancement (aucun nom, aucun mot de passe).</p>
       <div class="actions"><button type="button" class="bouton" id="code-copier">Copier mon code de sauvegarde</button></div>
       <div class="code" id="code-sortie" hidden></div>
@@ -163,11 +207,12 @@ textarea{width:100%;min-height:5.5em;font:inherit;font-size:.86rem;padding:10px 
       <div class="actions"><button type="button" class="bouton second" id="code-restaurer">Restaurer</button></div>
       <p class="erreur" id="code-erreur" role="alert"></p>
     </section>
+    <p class="aide">Avec le compte donné par le professeur, ton avancement est gardé chez Google (Firebase, serveurs en
+    Europe) sous ton prénom et ton initiale, jusqu'au 31 août ; le professeur peut le consulter. Les documents du site, eux, ne
+    passent jamais par là.</p>
+    </div>
   </div>
 </main>
-<footer class="pied"><p>Avec le compte donné par le professeur, ton avancement est gardé chez Google (Firebase, serveurs en
-Europe) sous ton prénom et ton initiale, jusqu'au 31 août ; le professeur peut le consulter. Les documents du site, eux, ne
-passent jamais par là.</p></footer>
 
 <script src="../acces.js"></script>
 <script src="../catalogue.js"></script>
@@ -246,6 +291,8 @@ passent jamais par là.</p></footer>
     var cles = SRS.clesLocales(localStorage).filter(function(k){ return k.indexOf('neruda.cartes.') === 0; });
     var serie = SRS.serieCourante(lire('neruda.serie'));
     if(serie >= 2){ var et = creer('div','etiquettes'); et.appendChild(texte('span','etiquette serie','Série : ' + serie + ' jours')); corps.appendChild(et); }
+    var aRevoir = {};
+    chiffre('cartes', cles.length ? '…' : '0', 'cartes à revoir');
     if(!cles.length){ corps.appendChild(texte('p','vide','Aucune carte revue pour l\'instant. Les cartes de chaque chapitre sont en haut de sa page, dans « S\'entraîner ».')); return; }
     var parFil = {};
     cles.forEach(function(k){
@@ -269,6 +316,9 @@ passent jamais par là.</p></footer>
           var vues = Object.keys(x.etat.cartes).length;
           var b = SRS.bilan(x.etat, d ? d.ids : vues);
           sDu.innerHTML = '<b>' + b.aujourdhui + '</b> à revoir'; if(!b.aujourdhui) sDu.className = '';
+          aRevoir[x.fil + '|' + x.cle] = b.aujourdhui;
+          var tot = 0; Object.keys(aRevoir).forEach(function(k){ tot += aRevoir[k]; });
+          chiffre('cartes', String(tot), tot > 1 ? 'cartes à revoir' : 'carte à revoir');
           sAp.innerHTML = '<b>' + b.apprises + '</b> ' + (b.apprises > 1 ? 'apprises' : 'apprise');
           sTot.innerHTML = '<b>' + (d ? d.cartes : '?') + '</b> cartes';
         });
@@ -399,11 +449,15 @@ passent jamais par là.</p></footer>
   }
   function afficherEvaluations(compte){
     var bloc = $('evaluations'), corps = $('evaluations-corps');
-    if(!compte || !compte.etat().connecte || compte.etat().prof || compte.etat().invite){ bloc.hidden = true; return; }
+    if(!compte || !compte.etat().connecte || compte.etat().prof || compte.etat().invite){ bloc.hidden = true; chiffre('note', '—', 'pas encore de note'); return; }
     bloc.hidden = false; corps.innerHTML = '<p class="vide">Lecture…</p>';
     compte.competences().then(function(liste){
       corps.innerHTML = '';
       var publiees = liste.filter(function(e){ return e.publie; });
+      var notees = publiees.filter(function(e){ return e.note !== null && e.note !== undefined && !e.absent; })
+        .sort(function(a, b){ return String(b.date || '') < String(a.date || '') ? -1 : String(b.date || '') > String(a.date || '') ? 1 : 0; });
+      if(notees.length) chiffre('note', nombreFr(notees[0].note), 'dernière note' + (notees[0].bareme ? ' /' + notees[0].bareme : ''));
+      else chiffre('note', '—', 'pas encore de note');
       if(!publiees.length){ corps.appendChild(texte('p','vide','Aucune évaluation publiée pour l\'instant.')); return; }
       publiees.forEach(function(e){
         var d = creer('div','epreuve');
@@ -451,7 +505,7 @@ passent jamais par là.</p></footer>
         ev.appendChild(texte('p','aide','De la plus ancienne évaluation à la plus récente. N1 : non acquise ; N2 : en cours d\'acquisition ; N3 : partiellement acquise ; N4 : acquise et transférable.'));
         corps.appendChild(ev);
       }
-    }).catch(function(e){ corps.innerHTML = ''; corps.appendChild(texte('p','vide','Évaluations impossibles à lire pour l\'instant.')); console.warn('evaluations :', e && e.message); });
+    }).catch(function(e){ corps.innerHTML = ''; chiffre('note', '—', 'dernière note'); corps.appendChild(texte('p','vide','Évaluations impossibles à lire pour l\'instant.')); console.warn('evaluations :', e && e.message); });
   }
 
   /* ---------------------------------------------------------------- codes d'accès à d'autres sites (v65.14) */
@@ -534,10 +588,32 @@ passent jamais par là.</p></footer>
 
   /* ---------------------------------------------------------------- compte */
   var compte = null, compteResolu = false;
+  /* v65.38 : le bloc du compte est en haut tant qu'il faut se connecter, puis dans l'onglet « Plus » ;
+     le bonjour et le lien « Mon compte » de la barre suivent l'état du compte. */
+  function placerCompte(enHaut){
+    var bloc = $('compte'), cible = enHaut ? $('zone-connexion') : $('plus');
+    if(bloc.parentNode !== cible) cible.insertBefore(bloc, cible.firstChild);
+    $('zone-connexion').hidden = !enHaut;
+  }
+  function saluer(e){
+    var t = $('salut-titre'), s = $('salut-sous'), l = $('lien-compte');
+    if(e && e.connecte && e.prenom){
+      t.textContent = 'Bonjour ' + e.prenom;
+      s.textContent = [e.classeLibelle, e.invite ? 'compte invité : rien n\'est enregistré' : 'synchronisé ' + ilYA(e.derniereSync)].filter(Boolean).join(' · ');
+      $('initiale').textContent = e.prenom.charAt(0).toUpperCase(); l.hidden = false;
+    } else {
+      t.textContent = 'Mon espace';
+      s.textContent = 'Le cahier de textes de ta classe, tes résultats et ton entraînement.';
+      l.hidden = true;
+    }
+  }
   function afficherCompte(){
     var bloc = $('compte');
-    bloc.innerHTML = '<h2>Compte</h2>';
-    if(C.enLigne && !C.noms().length){
+    bloc.innerHTML = '<h2>Mon compte</h2>';
+    var aConnecter = C.enLigne && !C.noms().length;
+    placerCompte(aConnecter);
+    saluer(compte ? compte.etat() : null);
+    if(aConnecter){
       if(!compteResolu){ bloc.appendChild(texte('p','vide','Chargement de la connexion…')); return; }
       bloc.innerHTML = '';
       window.NerudaConnexion.monter(bloc, {apres: function(){ location.reload(); }});
@@ -681,13 +757,14 @@ passent jamais par là.</p></footer>
   function rendreCahier(){
     var corps = $('cahier-corps'), c = CDT.donnees; corps.innerHTML = '';
     var seances = c.seances.filter(function(s){ return s && SRS.dateValide(s.d) && (!s.g || !CDT.groupe || s.g === CDT.groupe); });
-    if(!seances.length){ corps.appendChild(texte('p','vide','Rien de publié pour ta classe pour l\'instant.')); return; }
+    if(!seances.length){ chiffre('afaire', '0', 'travail à faire'); corps.appendChild(texte('p','vide','Rien de publié pour ta classe pour l\'instant.')); return; }
     var auj = isoLocal(new Date());
     // le travail à faire à venir, par échéance
     var aFaire = [];
     seances.forEach(function(s){ (s.t || []).forEach(function(g){ (g.l || []).forEach(function(l){
       if(l.pour && l.pour >= auj) aFaire.push({ pour: l.pour, s: s, g: g, l: l });
     }); }); });
+    chiffre('afaire', String(aFaire.length), aFaire.length > 1 ? 'travaux à faire' : 'travail à faire');
     var af = creer('div','cdt-afaire'); af.appendChild(texte('h3', null, 'À faire'));
     if(!aFaire.length) af.appendChild(texte('p','vide','Aucun travail à rendre pour les prochains jours.'));
     aFaire.sort(function(a,b){ return a.pour < b.pour ? -1 : a.pour > b.pour ? 1 : (a.s.d < b.s.d ? -1 : 1); });
@@ -725,15 +802,65 @@ passent jamais par là.</p></footer>
   function afficherCahier(compte){
     var bloc = $('cahier'), corps = $('cahier-corps');
     var e = compte && compte.etat();
-    if(!CE || !compte || !compte.cahier || !e.connecte || e.prof || e.invite || e.collegue){ bloc.hidden = true; return; }
+    if(!CE || !compte || !compte.cahier || !e.connecte || e.prof || e.invite || e.collegue){ bloc.hidden = true; chiffre('afaire', '—', 'travail à faire'); return; }
     if(!CDT.donnees) corps.innerHTML = '<p class="vide">Lecture…</p>';
     compte.cahier().then(function(c){
       if(c === undefined){ bloc.hidden = false; corps.innerHTML = ''; corps.appendChild(texte('p','vide','Le cahier de textes n\'a pas pu être lu pour l\'instant. Réessaie plus tard.')); return; }
-      if(!c){ bloc.hidden = true; CDT.donnees = null; return; }      // rien de publié pour la classe : le bloc reste caché
+      if(!c){ bloc.hidden = true; CDT.donnees = null; chiffre('afaire', '0', 'travail à faire'); return; }      // rien de publié pour la classe : le bloc reste caché
       bloc.hidden = false; CDT.donnees = c; CDT.groupe = String(e.groupe || '').toUpperCase();
       rendreCahier();
     }, function(){ bloc.hidden = true; });
   }
+
+  /* ---------------------------------------------------------------- v65.38 : trois chiffres et quatre onglets
+     Les blocs restent les mêmes ; chacun est rangé dans un onglet (Semaine, Résultats, S'entraîner, Plus). L'onglet
+     choisi est gardé pour la session ; une adresse en #semaine, #resultats, #entrainement, #plus (ou #id d'un bloc,
+     comme #evaluations) ouvre l'onglet qui le contient. Un onglet dont tous les blocs sont cachés montre un message. */
+  function chiffre(k, n, lib){ $('n-' + k).textContent = n; $('l-' + k).textContent = lib; }
+  var ONGLETS = ['semaine', 'resultats', 'entrainement', 'plus'];
+  function choisirOnglet(o, garder){
+    if(ONGLETS.indexOf(o) < 0) o = 'semaine';
+    ONGLETS.forEach(function(x){
+      var b = $('o-' + x), p = $(x), on = x === o;
+      b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; p.hidden = !on;
+    });
+    if(garder !== false) try{ sessionStorage.setItem('neruda.espace.onglet', o); }catch(e){}
+  }
+  function ongletDe(id){
+    if(ONGLETS.indexOf(id) >= 0) return id;
+    var el = id && document.getElementById(id), p = el && el.closest ? el.closest('.panneau') : null;
+    return p ? p.id : '';
+  }
+  function majReplis(){
+    ONGLETS.forEach(function(x){
+      var p = $(x), r = p.querySelector('.repli'); if(!r) return;
+      var visibles = Array.prototype.some.call(p.querySelectorAll(':scope > .bloc'), function(b){ return !b.hidden; });
+      if(r.hidden !== visibles) r.hidden = visibles;        // seulement si ça change : sinon l'observateur tournerait en rond
+    });
+  }
+  document.querySelector('.onglets').addEventListener('click', function(ev){
+    var b = ev.target.closest('[data-onglet]'); if(b) choisirOnglet(b.dataset.onglet);
+  });
+  document.querySelector('.onglets').addEventListener('keydown', function(ev){
+    var i = ONGLETS.indexOf(document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.onglet : '');
+    if(i < 0 || (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft')) return;
+    var o = ONGLETS[(i + (ev.key === 'ArrowRight' ? 1 : ONGLETS.length - 1)) % ONGLETS.length];
+    choisirOnglet(o); $('o-' + o).focus(); ev.preventDefault();
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('.cle-chiffre, #lien-compte'), function(a){
+    a.addEventListener('click', function(ev){
+      ev.preventDefault(); choisirOnglet(a.dataset.onglet || 'plus');
+      $('o-' + (a.dataset.onglet || 'plus')).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+  });
+  window.addEventListener('hashchange', function(){ var o = ongletDe(location.hash.slice(1)); if(o) choisirOnglet(o); });
+  new MutationObserver(majReplis).observe($('contenu'), { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  (function(){
+    var o = ongletDe(location.hash.slice(1)), garde = '';
+    try{ garde = sessionStorage.getItem('neruda.espace.onglet') || ''; }catch(e){}
+    choisirOnglet(o || garde || 'semaine', false);
+    majReplis();
+  })();
 
   /* ---------------------------------------------------------------- tout */
   var catalogueLu = false;
